@@ -1,3 +1,4 @@
+import type { PeerCertificate } from "node:tls";
 import { afterEach, expect, it, vi } from "vitest";
 import { databaseOptions } from "@/lib/db/options";
 import { databaseErrorCodes } from "@/lib/db/diagnostics";
@@ -39,6 +40,27 @@ it("defaults to verified TLS even on loopback and rejects invalid mode or CA con
   expect(options).not.toHaveProperty("allowPublicKeyRetrieval");
   vi.stubEnv("DATABASE_CONNECTION_MODE", "invalid");
   expect(() => databaseOptions(address("localhost"))).toThrow("Set DATABASE_CONNECTION_MODE to local or tls");
+});
+
+it("verifies the URL IP instead of the socket fallback and logs only the identity mismatch fields", () => {
+  vi.stubEnv("DATABASE_CONNECTION_MODE", "tls");
+  const caPem = "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----";
+  const ssl = databaseOptions(address("129.225.0.118"), { caPem }).ssl!;
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect(ssl).toMatchObject({ ca: caPem, rejectUnauthorized: true });
+    expect(ssl).not.toHaveProperty("servername");
+    expect(ssl.checkServerIdentity("localhost", { subjectaltname: "IP Address:129.225.0.118" } as PeerCertificate)).toBeUndefined();
+    expect(warn).not.toHaveBeenCalled();
+    expect(ssl.checkServerIdentity("localhost", { subjectaltname: "IP Address:127.0.0.1" } as PeerCertificate))
+      .toMatchObject({ code: "ERR_TLS_CERT_ALTNAME_INVALID" });
+    expect(warn).toHaveBeenCalledWith({ event: "mysql_tls_identity_failed", code: "ERR_TLS_CERT_ALTNAME_INVALID",
+      reason: expect.stringContaining("is not in the cert's list"), expectedHostname: "129.225.0.118",
+      subjectAltName: "IP Address:127.0.0.1",
+    });
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 it("keeps sanitized pool and root codes while dropping connection strings, SQL, and error messages", () => {

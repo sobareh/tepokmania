@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { checkServerIdentity, type PeerCertificate } from "node:tls";
 
 export class DatabaseConfigurationError extends Error {}
 
@@ -47,6 +48,18 @@ export function databaseOptions(address: string | undefined, config: {
   if (!ca.includes("-----BEGIN CERTIFICATE-----")) throw new DatabaseConfigurationError("Invalid MySQL CA certificate.");
   return { ...options, host, ssl: { ca, rejectUnauthorized: true, minVersion: "TLSv1.2" as const,
     ...(isIP(host) ? {} : { servername: host }),
+    checkServerIdentity(_driverHost: string, certificate: PeerCertificate) {
+      // MariaDB upgrades an existing socket; Node may infer "localhost" for an IP connection.
+      const error = checkServerIdentity(host, certificate);
+      if (error) {
+        const sanitize = (value?: string) => value?.replace(/\p{Cc}/gu, " ").slice(0, 512) ?? null;
+        console.warn({ event: "mysql_tls_identity_failed", code: "ERR_TLS_CERT_ALTNAME_INVALID",
+          reason: sanitize((error as Error & { reason?: string }).reason), expectedHostname: host,
+          subjectAltName: sanitize(certificate.subjectaltname),
+        });
+      }
+      return error;
+    },
   } };
 }
 
