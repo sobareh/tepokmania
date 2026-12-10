@@ -1,0 +1,8 @@
+.tepokmania/
+.env*
+legacy/
+infra/
+test-results/
+playwright-report/
+**/*.xlsx
+**/*.dump

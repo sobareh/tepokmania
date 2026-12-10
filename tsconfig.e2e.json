@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".tepokmania/e2e-next/types/**/*.ts",
+    ".tepokmania/e2e-next/dev/types/**/*.ts",
+    ".tepokmania/pwa-next/types/**/*.ts"
+  ]
+}

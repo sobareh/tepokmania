@@ -1,0 +1,35 @@
+name: tepokmania-prod
+services:
+  mysql:
+    image: ${TPK_MYSQL_IMAGE:?Set an approved pinned MySQL 8.4 image digest}
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/tepokmania_root
+    secrets:
+      - tepokmania_root
+    command:
+      - --default-time-zone=+00:00
+      - --innodb-file-per-table=ON
+      - --require-secure-transport=ON
+      - --tls-version=TLSv1.2,TLSv1.3
+      - --ssl-ca=/etc/mysql/tls/ca.pem
+      - --ssl-cert=/etc/mysql/tls/server.pem
+      - --ssl-key=/etc/mysql/tls/server-key.pem
+      - --max-connections=50
+      - --skip-name-resolve
+      - --mysqlx=OFF
+    ports:
+      - "${TPK_BIND_IP:?Provide the dedicated local OCI interface address}:${TPK_DB_PORT:-3306}:3306"
+    volumes:
+      - tepokmania_data:/var/lib/mysql
+      - ${TPK_TLS_DIR:?Provide the approved certificate directory}:/etc/mysql/tls:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "--protocol=TCP", "--host=127.0.0.1", "ping", "--silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+secrets:
+  tepokmania_root:
+    file: ${TPK_ROOT_SECRET_FILE:?Provide a path to the dedicated root secret}
+volumes:
+  tepokmania_data:

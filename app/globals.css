@@ -1,0 +1,87 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--primary);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--primary);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-heading: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-2xl: 14px;
+}
+:root {
+  color-scheme: light;
+  --background: #f6f8f5;
+  --foreground: #171f1b;
+  --card: #ffffff;
+  --primary: #15382d;
+  --primary-foreground: #ffffff;
+  --accent: #c5f451;
+  --secondary: #e6efdf;
+  --muted: #eef2ed;
+  --muted-foreground: #52665b;
+  --destructive: #b42318;
+  --border: #dae4da;
+  --input: #b6c8bd;
+  --ring: #3c7553;
+  --radius: 12px;
+}
+@layer base {
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground antialiased; }
+  h1, h2, h3 { @apply font-heading; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-ring; }
+  input[type="date"] { min-width: 0; max-width: 100%; }
+  button:not(:disabled) { cursor: pointer; }
+}
+@layer components {
+  .money { @apply tabular-nums tracking-tight; overflow-wrap: anywhere; }
+  .content-wrap { @apply mx-auto w-full max-w-[1280px] px-4 sm:px-7 lg:px-10; }
+  .sticky-review {
+    position: sticky;
+    bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    @apply z-10 rounded-xl border border-border bg-card p-3 shadow-lg sm:p-4;
+  }
+  .court {
+    position: absolute;
+    width: 240px;
+    height: 132px;
+    inset-inline-end: 24px;
+    top: 38px;
+    transform: rotate(-16deg);
+    border: 1px solid #b5d4b349;
+    border-inline: 9px double #b5d4b349;
+    pointer-events: none;
+  }
+  .court::before, .court::after {
+    content: "";
+    position: absolute;
+    inset: 0 24%;
+    border-inline: 1px solid #b5d4b349;
+    background: linear-gradient(to right, transparent calc(50% - 0.5px), #b5d4b349 50%, transparent calc(50% + 0.5px));
+  }
+  .court::after { inset: 50% 0 auto; border-top: 1px solid #b5d4b349; }
+  .court-ball { position: absolute; right: 20%; top: 25%; width: 11px; height: 11px; border-radius: 100%; background: var(--accent); }
+}
+@media (width >= 64rem) {
+  .sticky-review { bottom: 1rem; }
+}

@@ -1,0 +1,167 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/db/generated"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum PaymentMethod {
+  DEPOSIT
+  CASH
+}
+
+enum CashDirection {
+  IN
+  OUT
+}
+
+enum CashCategory {
+  DEPOSIT
+  CASH_MABAR
+  SHUTTLECOCK
+  OPERASIONAL
+  OTHER
+}
+
+enum AuditActor {
+  ADMIN_PIN
+  MIGRATION
+}
+
+model Player {
+  id            String               @id @db.Char(36)
+  name          String               @db.VarChar(80)
+  normalizedName String              @unique @db.VarChar(120)
+  isActive      Boolean              @default(true)
+  createdAt     DateTime             @default(now()) @db.DateTime(3)
+  updatedAt     DateTime             @updatedAt @db.DateTime(3)
+  deposits      DepositTransaction[]
+  details       MabarDetail[]
+
+  @@index([isActive, normalizedName])
+}
+
+model MabarSession {
+  id               String        @id @db.Char(36)
+  sessionDate      DateTime      @db.Date
+  paymentMethod    PaymentMethod
+  pricePerShuttle  BigInt?
+  legacyReference  String?       @db.VarChar(191)
+  createdAt        DateTime      @default(now()) @db.DateTime(3)
+  updatedAt        DateTime      @updatedAt @db.DateTime(3)
+  details          MabarDetail[]
+  receipt          CashTransaction?
+
+  @@index([sessionDate, createdAt])
+  @@index([legacyReference])
+}
+
+model MabarDetail {
+  id        String       @id @db.Char(36)
+  sessionId String       @db.Char(36)
+  playerId  String       @db.Char(36)
+  quantity  Int?
+  amount    BigInt
+  session   MabarSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  player    Player       @relation(fields: [playerId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, playerId])
+  @@index([playerId])
+}
+
+model DepositTransaction {
+  id              String           @id @db.Char(36)
+  playerId        String           @db.Char(36)
+  amount          BigInt
+  transactionDate DateTime         @db.Date
+  idempotencyKey  String           @unique @db.Char(36)
+  legacySourceKey String?          @unique @db.VarChar(191)
+  createdAt       DateTime         @default(now()) @db.DateTime(3)
+  updatedAt       DateTime         @updatedAt @db.DateTime(3)
+  player          Player           @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  receipt         CashTransaction?
+
+  @@index([playerId, transactionDate, createdAt])
+}
+
+model CashTransaction {
+  id              String              @id @db.Char(36)
+  type            CashDirection
+  category        CashCategory
+  amount          BigInt
+  transactionDate DateTime            @db.Date
+  description     String              @db.VarChar(200)
+  depositId       String?             @unique @db.Char(36)
+  sessionId       String?             @unique @db.Char(36)
+  legacySourceKey String?             @unique @db.VarChar(191)
+  createdAt       DateTime            @default(now()) @db.DateTime(3)
+  updatedAt       DateTime            @updatedAt @db.DateTime(3)
+  deposit         DepositTransaction? @relation(fields: [depositId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  session         MabarSession?       @relation(fields: [sessionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([transactionDate, type])
+  @@index([type])
+}
+
+model Setting {
+  key       String   @id @db.VarChar(64)
+  value     BigInt
+  updatedAt DateTime @updatedAt @db.DateTime(3)
+}
+
+model AuditLog {
+  id         String     @id @db.Char(36)
+  actor      AuditActor
+  action     String     @db.VarChar(50)
+  entityType String     @db.VarChar(50)
+  entityId   String     @db.Char(36)
+  metadata   Json
+  createdAt  DateTime   @default(now()) @db.DateTime(3)
+
+  @@index([entityType, entityId])
+}
+
+model IdempotencyRecord {
+  key         String   @id @db.Char(36)
+  fingerprint String   @db.Char(64)
+  result      Json?
+  createdAt   DateTime @default(now()) @db.DateTime(3)
+}
+
+model PinRateLimit {
+  id        String   @id @db.Char(36)
+  clientKey String   @db.Char(64)
+  expiresAt DateTime @db.DateTime(3)
+
+  @@index([expiresAt])
+  @@index([clientKey, expiresAt])
+}
+
+model PinRateLimitLock {
+  id Int @id
+}
+
+model LegacyImportBatch {
+  id             Int               @id @db.UnsignedTinyInt
+  sourceDigest   String            @db.Char(64)
+  approvalDigest String            @db.Char(64)
+  totals         Json
+  createdAt      DateTime          @default(now()) @db.DateTime(3)
+  rows           LegacyImportRow[]
+}
+
+model LegacyImportRow {
+  key         String            @id @db.Char(64)
+  batchId     Int               @db.UnsignedTinyInt
+  sheet       String            @db.VarChar(32)
+  rowNumber   Int
+  digest      String            @db.Char(64)
+  disposition String            @db.VarChar(16)
+  entityType  String?           @db.VarChar(32)
+  entityId    String?           @db.Char(36)
+  batch       LegacyImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([batchId, sheet, rowNumber])
+}
