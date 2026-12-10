@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
-import { makePlan, reviewSchema } from "../../scripts/migration/plan";
+import { makePlan, rebuildPolicy, reviewSchema } from "../../scripts/migration/plan";
 import { headers, readSource, type Sheet } from "../../scripts/migration/source";
-import { approvedFixture, fixtureDate, legacyFixture, player, sampleRow } from "../fixtures/legacy";
+import { approvedFixture, fixtureDate, legacyFixture, player, rebuildFixture, rebuildReview, sampleRow } from "../fixtures/legacy";
 
 describe("legacy source and reconciliation", () => {
   it("reads XLSX and four CSV exports with the same dates and ledger totals", async () => {
@@ -86,5 +86,48 @@ describe("legacy source and reconciliation", () => {
     expect(result.findings.map(({ code }) => code)).toEqual(expect.arrayContaining(["INVALID_DEPOSIT", "PLAYER_MISSING_FROM_REFERENCE"]));
     expect(result.deposits).toHaveLength(1);
     expect(JSON.stringify(input)).toBe(before);
+  });
+
+  it("resolves only the approved reference discrepancies and keeps unknowns, provenance and arrears", () => {
+    const { source, pending } = rebuildFixture();
+    expect(pending.findings).toContainEqual(expect.objectContaining({ level: "blocking", code: "REFERENCE_DIFFERS_FROM_LOGS" }));
+    const approved = makePlan(source, rebuildReview(pending));
+    expect(approved.ready).toBe(true);
+    expect(approved.reconciliation).toMatchObject({ status: "approved", digest: pending.reconciliation.digest });
+    expect(approved.approvalDigest).not.toBe(pending.approvalDigest);
+    expect(approved.findings).toContainEqual(expect.objectContaining({ level: "warning", resolution: rebuildPolicy, code: "REFERENCE_DIFFERS_FROM_LOGS" }));
+    expect(approved.findings).toContainEqual(expect.objectContaining({ level: "info", code: "REFERENCE_AMOUNT_MISSING_OR_NONNUMERIC" }));
+    expect(approved.reconciliation.players[1]).toMatchObject({
+      reference: "Deposit_Pemain:3", original: { balance: null }, originalCells: { balance: { value: "?" } },
+      rebuilt: { topUp: 0n, used: 4500n, balance: -4500n, arrears: 4500n }, difference: { balance: null, arrears: null },
+      transactions: { depositMabar: [{ ref: "Data_Mabar:4", date: fixtureDate, amount: 4500n }] },
+    });
+    expect(approved.reconciliation.impact.balance).toMatchObject({ comparablePlayers: 1, unknownReferences: 1, difference: 0n, rebuiltTotal: 82000n });
+    expect(approved.reconciliation.completeness.possibleMissingTopUpOrOpeningBalance).toEqual([
+      { key: "pemain tunggakan", reference: "Deposit_Pemain:3", topUpDifference: -10000n },
+    ]);
+    expect(approved.totals).toMatchObject({ reconstructedCash: 19000n, arrears: 4500n, depositRows: 1, mabarLines: 3, expenseRows: 1 });
+    expect(approved.rows).toEqual(pending.rows);
+  });
+
+  it("rejects stale workbook or reconciliation digests and retains independent blockers", () => {
+    const { source, pending } = rebuildFixture();
+    const review = rebuildReview(pending);
+    const editedWorkbook = { ...source, digest: "a".repeat(64) };
+    const updatedReview = { ...review, tariffs: {} };
+    for (const changed of [makePlan(editedWorkbook, review), makePlan(source, updatedReview)]) {
+      expect(changed.ready).toBe(false);
+      expect(changed.findings).toContainEqual(expect.objectContaining({ level: "blocking", code: "REBUILD_APPROVAL_DIGEST_MISMATCH" }));
+    }
+
+    const unconfirmedCash = makePlan(source);
+    expect(unconfirmedCash.reconciliation.completeness.unconfirmedCashRefs).toEqual(["Data_Mabar:3"]);
+    const blocked = makePlan(source, rebuildReview(unconfirmedCash));
+    expect(blocked.ready).toBe(false);
+    expect(blocked.findings.filter(({ level }) => level === "blocking").map(({ code }) => code)).toEqual([
+      "CASH_CONFIRMATION_REQUIRED", "REFERENCE_DIFFERS_FROM_LOGS",
+    ]);
+    expect(reviewSchema.safeParse({ ...review, rebuild: { ...review.rebuild, approvedByOwner: false } }).success).toBe(false);
+    expect(reviewSchema.safeParse({ ...review, rebuild: { ...review.rebuild, verification: {} } }).success).toBe(false);
   });
 });

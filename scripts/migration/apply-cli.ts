@@ -11,14 +11,14 @@ async function main() {
   if (!plan.ready || values.approve !== plan.approvalDigest) throw new ImportBlocked("Apply requires an approved, blocker-free dry-run digest.");
   loadEnvironment("production");
   const target = confirmedTarget(process.env.MIGRATION_DATABASE_URL, values.target, "MIGRATION_DATABASE_URL");
-  const { pem } = await operatorCa();
-  const checked = await withVerifiedDatabase(target, { caPem: pem }, (connection) => verifyImportTarget(connection, values.approve));
+  const ca = await operatorCa(target);
+  const checked = await withVerifiedDatabase(target, ca, (connection) => verifyImportTarget(connection, values.approve));
   if (checked.status === "existing-import") throw new ImportBlocked("This ledger already has a different historical import.");
   if (checked.status === "occupied") throw new ImportBlocked("Initial historical import requires an empty ledger.");
 
   const { createDatabaseClient } = await import("@/lib/db/client");
   const { applyPlan } = await import("./apply");
-  const client = createDatabaseClient(target.url.toString(), { caPem: pem, requireTls: true, limit: 1 });
+  const client = createDatabaseClient(target.url.toString(), { caPem: ca?.caPem, limit: 1 });
   try {
     const result = await applyPlan(client, plan, values.approve);
     console.log(result.replayed ? "Approved import already present and verified. No rows added." : "Approved historical import committed and verified.");

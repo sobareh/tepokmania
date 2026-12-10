@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, PageHeading } from "@/components/tepokmania/sections";
 import { dateLabel, money } from "@/lib/format";
-import { getPlayerBalances } from "@/lib/services/reads";
+import { getPlayerBalances, type PlayerHistoryKind } from "@/lib/services/reads";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -104,8 +104,9 @@ export default async function Saldo({ searchParams }: { searchParams: Promise<{ 
   );
 }
 
-function historyMethod(kind: "TOP_UP" | "DEPOSIT" | "CASH") {
+function historyMethod(kind: PlayerHistoryKind) {
   if (kind === "CASH") return "Cash / Transfer";
   if (kind === "DEPOSIT") return "Potong deposit";
+  if (kind === "ADJUSTMENT") return "Koreksi saldo";
   return "Deposit masuk";
 }

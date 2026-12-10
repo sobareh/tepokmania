@@ -4,7 +4,7 @@ import { canonical, type ImportSource } from "./source";
 import type { ImportPlan } from "./plan";
 
 function csv(value: unknown) {
-  let text = String(value ?? "");
+  let text = value instanceof Date ? value.toISOString() : String(value ?? "");
   if (typeof value === "string" && /^[\s\u0000-\u001f]*[=+\-@\t\r\n]/u.test(value)) text = "'" + text;
   return '"' + text.replaceAll('"', '""') + '"';
 }
@@ -38,14 +38,20 @@ export async function writeReport(source: ImportSource, plan: ImportPlan, reques
   const normalized = JSON.parse(canonical({ ...plan, sourceFiles: source.hashes, extraSheets: source.extraSheets, sourceRows: source.rows }));
   await put("reconciliation.json", JSON.stringify(normalized, null, 2) + "\n");
   await put("players.csv", table([
-    ["Reference row", "Player", "Logged top-up", "Reference top-up", "Top-up difference", "Logged use", "Reference use",
-      "Use difference", "Logged balance", "Reference balance", "Balance difference"],
-    ...plan.players.map(({ name, loggedTopUp, loggedUse, loggedBalance, reference, diff }) =>
-      [reference?.ref, name, loggedTopUp, reference?.topUp, diff.topUp, loggedUse, reference?.used, diff.used, loggedBalance, reference?.balance, diff.balance]),
+    ["Reference row", "Player", "Original top-up cell", "Original usage cell", "Original balance cell",
+      "Reference top-up", "Rebuilt top-up", "Top-up difference", "Reference usage", "Rebuilt usage", "Usage difference",
+      "Reference balance", "Rebuilt balance", "Balance difference", "Reference arrears", "Rebuilt arrears", "Arrears difference",
+      "Top-up rows", "Deposit mabar rows", "Cash mabar rows"],
+    ...plan.reconciliation.players.map(({ name, reference, originalCells, original, rebuilt, difference, transactions }) =>
+      [reference, name, originalCells.topUp?.value, originalCells.used?.value, originalCells.balance?.value,
+        original.topUp, rebuilt.topUp, difference.topUp, original.used, rebuilt.used, difference.used,
+        original.balance, rebuilt.balance, difference.balance, original.arrears, rebuilt.arrears, difference.arrears,
+        transactions.topUps.map(({ ref }) => ref).join("; "), transactions.depositMabar.map(({ ref }) => ref).join("; "),
+        transactions.cashMabar.map(({ ref }) => ref).join("; ")]),
   ]));
   await put("findings.csv", table([
-    ["Level", "Code", "Source references", "Detail"],
-    ...plan.findings.map(({ level, code, refs, detail }) => [level, code, refs.join("; "), detail]),
+    ["Level", "Code", "Source references", "Detail", "Resolution"],
+    ...plan.findings.map(({ level, code, refs, detail, resolution }) => [level, code, refs.join("; "), detail, resolution]),
   ]));
   await put("sources.csv", table([
     ["Source reference", "SHA-256", "Disposition", "Destination entity", "Destination ID"],

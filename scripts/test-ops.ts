@@ -8,9 +8,11 @@ import { databaseOptions } from "@/lib/db/options";
 import { getDashboard } from "@/lib/services/reads";
 import { checkLimitedPin } from "@/lib/security/limiter";
 import { saveExpense } from "@/lib/services/writes";
+import { makePlan, rebuildPolicy } from "./migration/plan";
 import { headers, readSource, type Sheet } from "./migration/source";
-import { approvedFixture, fixtureDate, legacyFixture } from "../tests/fixtures/legacy";
+import { approvedFixture, fixtureDate, rebuildFixture, rebuildReview } from "../tests/fixtures/legacy";
 
+process.env.DATABASE_CONNECTION_MODE = "tls";
 const token = randomBytes(5).toString("hex");
 const project = `tepokmania-ops-${token}`;
 const restoreProject = `${project}-restore`;
@@ -69,7 +71,7 @@ async function expectFailure(run: () => Promise<unknown>, message: string) {
 }
 
 async function confirmTls(host: string, certificate: string) {
-  const connection = await createConnection(databaseOptions(url("runtime", host), { caPem: await readFile(certificate, "utf8"), requireTls: true }));
+  const connection = await createConnection(databaseOptions(url("runtime", host), { caPem: await readFile(certificate, "utf8") }));
   try {
     const result: { Value: string }[] = await connection.query("SHOW SESSION STATUS LIKE 'Ssl_cipher'");
     if (!result[0]?.Value) throw new Error("No TLS cipher negotiated.");
@@ -132,12 +134,14 @@ try {
   await expectFailure(() => confirmTls("localhost", wrongCa), "TLS accepted an untrusted CA.");
   await expectFailure(() => confirmTls("127.0.0.1", ca), "TLS accepted the wrong server hostname.");
 
-  const fixture = legacyFixture();
+  const { source: fixture } = rebuildFixture();
   for (const sheet of Object.keys(headers) as Sheet[]) {
     const rows = fixture.rows.filter((row) => row.sheet === sheet).map((row) => row.cells.map(({ value }) => value));
     await writeFile(join(directory, `${sheet}.csv`), [[...headers[sheet]], ...rows].map((row) => row.join(",")).join("\r\n"));
   }
-  const plan = approvedFixture(await readSource({ csvDir: directory }));
+  const importedSource = await readSource({ csvDir: directory });
+  const reviewed = approvedFixture(importedSource);
+  const plan = makePlan(importedSource, rebuildReview(reviewed));
   const reviewFile = join(directory, "review.json");
   await writeFile(reviewFile, JSON.stringify(plan.review));
   const runImport = () => shell("Synthetic import CLI", process.execPath, [
@@ -149,6 +153,11 @@ try {
   }
   if (!verify(2).includes('"status":"existing-import"') || !verify(0, ["--approve", plan.approvalDigest]).includes('"status":"matching-import"')) {
     throw new Error("Import target did not distinguish an existing ledger from a matching approval.");
+  }
+  const verification = mysql(project, await readFile("scripts/migration/verify-import.sql", "utf8"), "--database", testSchema, "--batch").toString();
+  if (!verification.includes(plan.approvalDigest) || !verification.includes(rebuildPolicy) || !verification.includes("82000\t4500\t1\t19000") ||
+      /(?:TOP_UP_RECEIPT_MISMATCH|CASH_SESSION_RECEIPT_MISMATCH|DEPOSIT_SESSION_HAS_CASH_RECEIPT)/.test(verification)) {
+    throw new Error("Post-import SQL did not reconcile the approved ledger.");
   }
   const caPem = await readFile(ca, "utf8");
   process.env.DATABASE_URL = url("runtime");

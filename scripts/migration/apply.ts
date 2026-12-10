@@ -10,9 +10,13 @@ function assertApproval(plan: ImportPlan, approval: string) {
   if (!plan.ready || plan.findings.some(({ level }) => level === "blocking")) {
     throw new ImportBlocked("Review has unresolved blocking findings.");
   }
-  const payload = Object.fromEntries(Object.entries(plan).filter(([key]) => key !== "ready" && key !== "approvalDigest"));
+  const payload = Object.fromEntries(Object.entries(plan).filter(([key]) => !["ready", "approvalDigest", "reconciliation"].includes(key)));
   if (approval !== plan.approvalDigest || sha(canonical(payload)) !== plan.approvalDigest) {
     throw new ImportBlocked("The approval digest does not match this plan.");
+  }
+  if (plan.review.rebuild && (plan.reconciliation.status !== "approved" ||
+      plan.review.rebuild.reconciliationDigest !== plan.reconciliation.digest)) {
+    throw new ImportBlocked("The rebuild policy requires a verified reconciliation approval.");
   }
 }
 
@@ -124,7 +128,8 @@ async function writeLedger(tx: Prisma.TransactionClient, plan: ImportPlan) {
   await tx.auditLog.create({ data: {
     id: stableId("legacy-import-audit", plan.approvalDigest), actor: "MIGRATION", action: "LEGACY_IMPORT", entityType: "LegacyImportBatch",
     entityId: stableId("legacy-import-batch", plan.sourceDigest),
-    metadata: { sourceDigest: plan.sourceDigest, approvalDigest: plan.approvalDigest, rows: plan.rows.length },
+    metadata: { sourceDigest: plan.sourceDigest, approvalDigest: plan.approvalDigest, rows: plan.rows.length,
+      ...(plan.review.rebuild && { resolution: plan.review.rebuild.policy, reconciliationDigest: plan.review.rebuild.reconciliationDigest }) },
   } });
   await verifyImportedLedger(tx, plan);
 }

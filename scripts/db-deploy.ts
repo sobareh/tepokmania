@@ -9,10 +9,12 @@ async function main() {
   const { values } = parseArgs({ options: { target: { type: "string" } } });
   loadEnvironment("production");
   const target = confirmedTarget(process.env.MIGRATION_DDL_DATABASE_URL, values.target, "MIGRATION_DDL_DATABASE_URL");
-  const { pem, path } = await operatorCa();
-  await withVerifiedDatabase(target, { caPem: pem }, async () => {});
-  target.url.searchParams.set("sslcert", await realpath(path));
-  target.url.searchParams.set("sslaccept", "strict");
+  const ca = await operatorCa(target);
+  await withVerifiedDatabase(target, ca, async () => {});
+  if (ca) {
+    target.url.searchParams.set("sslcert", await realpath(ca.path));
+    target.url.searchParams.set("sslaccept", "strict");
+  }
 
   const prisma = fileURLToPath(new URL("../node_modules/prisma/build/index.js", import.meta.url));
   const result = spawnSync(process.execPath, [prisma, "migrate", "deploy"], {

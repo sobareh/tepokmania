@@ -6,8 +6,9 @@
 | Mabar via deposit | Tidak berubah | Berkurang per pemain sebesar jumlah kok × tarif |
 | Mabar via Cash / Transfer | Bertambah sebesar total pembayaran yang sudah diterima | Tidak berubah |
 | Pembelian kok atau pengeluaran lain | Berkurang sebesar nominal pengeluaran | Tidak berubah |
+| Penyesuaian saldo historis yang disetujui | Tidak berubah | Bertambah atau berkurang sebesar selisih yang dicatat |
 
-Saldo kas adalah seluruh kas masuk dikurangi seluruh kas keluar. Saldo deposit adalah seluruh top-up pemain dikurangi tagihan mabar via deposit. Tunggakan adalah jumlah absolut saldo negatif per pemain. Saldo positif pemain lain tidak mengurangi tunggakan. Riwayat memisahkan total tagihan dari kas yang diterima. Grafik arus kas mencakup enam bulan berjalan sementara ringkasan kas sepanjang waktu.
+Saldo kas adalah seluruh kas masuk dikurangi seluruh kas keluar. Saldo deposit adalah seluruh top-up pemain dikurangi tagihan mabar via deposit, ditambah penyesuaian saldo historis yang sudah diaudit. Tunggakan adalah jumlah absolut saldo negatif per pemain. Saldo positif pemain lain tidak mengurangi tunggakan. Riwayat memisahkan top-up, tagihan, dan penyesuaian saldo. Grafik arus kas mencakup enam bulan berjalan sementara ringkasan kas sepanjang waktu.
 
 ## Nilai dan tanggal
 

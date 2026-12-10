@@ -1,9 +1,12 @@
 import { z } from "zod";
 import { dateKey, normalizeName, parseDate } from "@/lib/format";
+import { compareLedger } from "./reconciliation";
 import { canonical, rowDigest, rowRef, sha, type Cell, type ImportSource } from "./source";
 
 const reason = z.string().trim().min(1).max(500);
 const reasons = z.record(z.string(), reason).default({});
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+export const rebuildPolicy = "REBUILD_FROM_TRANSACTION_LOGS" as const;
 export const reviewSchema = z.strictObject({
   repairs: z.record(z.string(), z.strictObject({ action: z.literal("swap-expense-date-description"), reason })).default({}),
   exclude: reasons,
@@ -13,9 +16,16 @@ export const reviewSchema = z.strictObject({
   cash: reasons,
   tariffs: z.record(z.string(), z.strictObject({ tariff: z.string().regex(/^[1-9][0-9]{0,6}$/).refine((value) => Number(value) <= 1_000_000), evidence: reason })).default({}),
   balances: reasons,
+  rebuild: z.strictObject({
+    policy: z.literal(rebuildPolicy),
+    approvedByOwner: z.literal(true),
+    sourceDigest: digest,
+    reconciliationDigest: digest,
+    verification: z.strictObject({ transactionLogs: reason, openingBalances: reason, payments: reason }),
+  }).optional(),
 });
 export type Review = z.output<typeof reviewSchema>;
-type Finding = { level: "blocking" | "reviewed" | "info"; code: string; refs: string[]; detail?: string };
+type Finding = { level: "blocking" | "reviewed" | "info" | "warning"; code: string; refs: string[]; detail?: string; resolution?: typeof rebuildPolicy };
 type Entry = { ref: string; date: string; amount: bigint };
 type Deposit = Entry & { player: string };
 type Expense = Entry & { description: string };
@@ -68,6 +78,7 @@ export function stableId(...parts: string[]) {
 }
 
 export function makePlan(source: ImportSource, review: Review = reviewSchema.parse({})) {
+  const { rebuild, ...rowReview } = review;
   const findings: Finding[] = [];
   const playerNames = new Map<string, string>();
   const references = new Map<string, Reference>();
@@ -81,11 +92,11 @@ export function makePlan(source: ImportSource, review: Review = reviewSchema.par
     findings.push({ level, code, refs, detail });
   }
 
-  function noteDecision<T extends keyof Review>(section: T, key: string) {
-    const map = review[section] as Record<string, Review[T][keyof Review[T]]>;
+  function noteDecision<T extends keyof typeof rowReview>(section: T, key: string) {
+    const map = rowReview[section];
     if (!Object.hasOwn(map, key)) return undefined;
     decisions.add(`${section}:${key}`);
-    return map[key];
+    return map[key] as (typeof rowReview)[T][string];
   }
 
   function playerFor(value: Cell, ref: string) {
@@ -279,7 +290,7 @@ export function makePlan(source: ImportSource, review: Review = reviewSchema.par
     place(row.ref, "import", { type: "CashTransaction", id });
     return { ...row, id, key };
   });
-  for (const [section, values] of Object.entries(review)) {
+  for (const [section, values] of Object.entries(rowReview)) {
     for (const key of Object.keys(values)) {
       if (!decisions.has(`${section}:${key}`)) finding("blocking", "UNUSED_REVIEW_DECISION", [], `${section}:${key}`);
     }
@@ -296,8 +307,29 @@ export function makePlan(source: ImportSource, review: Review = reviewSchema.par
     arrears: sum(players.filter(({ loggedBalance }) => loggedBalance < 0n).map(({ loggedBalance }) => -loggedBalance)),
     players: players.length, sessions: sessions.length, mabarLines: details.length, depositRows: deposits.length, expenseRows: expenses.length,
   };
-  const plan = { version: 1, sourceDigest: source.digest, review, players, deposits: depositRows, expenses: expenseRows, sessions, rows: [...dispositions.values()], totals, findings };
-  return { ...plan, approvalDigest: sha(canonical(plan)), ready: !findings.some(({ level }) => level === "blocking") };
+  const beforeApproval = { version: 1, sourceDigest: source.digest, review: rowReview, players, deposits: depositRows, expenses: expenseRows, sessions, rows: [...dispositions.values()], totals, findings };
+  const comparison = compareLedger(source, beforeApproval);
+  const reconciliationDigest = sha(canonical({ version: 1, beforeApproval, comparison }));
+  const matches = rebuild?.sourceDigest === source.digest && rebuild.reconciliationDigest === reconciliationDigest;
+  const logBlockers = findings.some(({ level, code }) => level === "blocking" && code !== "REFERENCE_DIFFERS_FROM_LOGS");
+  const usesIndividualBalanceDecisions = Object.keys(rowReview.balances).length > 0;
+  const approved = matches && !logBlockers && !usesIndividualBalanceDecisions;
+  const finalFindings: Finding[] = approved ? findings.map((item) =>
+    item.level === "blocking" && item.code === "REFERENCE_DIFFERS_FROM_LOGS"
+      ? { ...item, level: "warning", resolution: rebuildPolicy } : item,
+  ) : [...findings];
+  if (rebuild && !matches) {
+    finalFindings.push({ level: "blocking", code: "REBUILD_APPROVAL_DIGEST_MISMATCH", refs: [] });
+  }
+  if (rebuild && usesIndividualBalanceDecisions) {
+    finalFindings.push({ level: "blocking", code: "REBUILD_CONFLICTS_WITH_INDIVIDUAL_BALANCE_DECISIONS", refs: [] });
+  }
+  const plan = { ...beforeApproval, review, findings: finalFindings };
+  return {
+    ...plan, approvalDigest: sha(canonical(plan)), ready: !finalFindings.some(({ level }) => level === "blocking"),
+    reconciliation: { ...comparison, digest: reconciliationDigest, policy: rebuildPolicy,
+      status: approved ? "approved" : rebuild ? "blocked" : "awaiting-owner-approval" },
+  };
 }
 
 export type ImportPlan = ReturnType<typeof makePlan>;

@@ -13,6 +13,5 @@ export function db() {
   return handles.tepokmaniaDb ??= createDatabaseClient(process.env.DATABASE_URL, {
     caBase64: process.env.DATABASE_CA_PEM_BASE64 || undefined,
     limit: process.env.DATABASE_CONNECTION_LIMIT ? Number(process.env.DATABASE_CONNECTION_LIMIT) : process.env.VERCEL === "1" ? 2 : 5,
-    requireTls: process.env.VERCEL === "1",
   });
 }

@@ -10,6 +10,7 @@ Simpan konfigurasi runtime dalam `.env.production.local` yang diabaikan Git. Gan
 
 ```dotenv
 DATABASE_URL="mysql://RUNTIME_USER:URL_ENCODED_PASSWORD@mysql.example.net:3306/kas_tepokmania"
+DATABASE_CONNECTION_MODE=tls
 DATABASE_CA_PEM_BASE64="BASE64_DARI_CA_PEM"
 DATABASE_CONNECTION_LIMIT=2
 APP_ORIGIN="http://127.0.0.1:3000"
@@ -21,6 +22,7 @@ Untuk `pnpm.cmd start` lokal, origin contoh tetap loopback. Untuk Vercel, gunaka
 
 ```powershell
 $target = 'mysql.example.net:3306/kas_tepokmania'
+$env:DATABASE_CONNECTION_MODE = 'tls'
 $env:DATABASE_CA_PEM_BASE64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\private\mysql-ca.pem'))
 pnpm.cmd install --frozen-lockfile
 pnpm.cmd db:check --target $target
@@ -43,10 +45,12 @@ Masukkan nilai berikut dalam environment operator privat, melalui PowerShell ata
 MIGRATION_DATABASE_URL="mysql://IMPORT_USER:URL_ENCODED_PASSWORD@mysql.example.net:3306/kas_tepokmania"
 MIGRATION_DDL_DATABASE_URL="mysql://DDL_USER:URL_ENCODED_PASSWORD@mysql.example.net:3306/kas_tepokmania"
 MIGRATION_DB_CA_FILE="C:/private/mysql-ca.pem"
+DATABASE_CONNECTION_MODE=tls
 ```
 
 ```powershell
 $target = 'mysql.example.net:3306/kas_tepokmania'
+$env:DATABASE_CONNECTION_MODE = 'tls'
 $env:MIGRATION_DB_CA_FILE = 'C:\private\mysql-ca.pem'
 pnpm.cmd import:verify --target $target
 # Hanya setelah schema deploy disetujui, jalankan perintah berikut.

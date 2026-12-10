@@ -4,6 +4,7 @@ GRANT SELECT, INSERT ON tepokmania_prod.DepositTransaction TO 'tepokmania_runtim
 GRANT SELECT, INSERT ON tepokmania_prod.MabarSession TO 'tepokmania_runtime'@'%';
 GRANT SELECT, INSERT ON tepokmania_prod.MabarDetail TO 'tepokmania_runtime'@'%';
 GRANT SELECT, INSERT ON tepokmania_prod.CashTransaction TO 'tepokmania_runtime'@'%';
+GRANT SELECT ON tepokmania_prod.BalanceAdjustment TO 'tepokmania_runtime'@'%';
 GRANT SELECT ON tepokmania_prod.Setting TO 'tepokmania_runtime'@'%';
 GRANT INSERT ON tepokmania_prod.AuditLog TO 'tepokmania_runtime'@'%';
 GRANT SELECT, INSERT, UPDATE (result) ON tepokmania_prod.IdempotencyRecord TO 'tepokmania_runtime'@'%';

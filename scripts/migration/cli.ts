@@ -11,6 +11,7 @@ async function main() {
   const blocks = plan.findings.filter(({ level }) => level === "blocking").length;
   console.log(`Dry-run: ${source.rows.length} rows; ${blocks} blocking findings.`);
   console.log(`Report: ${report}`);
+  console.log(`Reconciliation digest: ${plan.reconciliation.digest}`);
   if (plan.ready) console.log(`Approval digest: ${plan.approvalDigest}`);
   else process.exitCode = 2;
 }

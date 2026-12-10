@@ -8,9 +8,9 @@ async function main() {
   if (values.approve !== undefined && !/^[0-9a-f]{64}$/.test(values.approve)) throw new DatabaseCommandError("--approve requires a SHA-256 reconciliation digest.");
   loadEnvironment("production");
   const target = confirmedTarget(process.env.MIGRATION_DATABASE_URL, values.target, "MIGRATION_DATABASE_URL");
-  const { pem } = await operatorCa();
-  const result = await withVerifiedDatabase(target, { caPem: pem }, (connection) => verifyImportTarget(connection, values.approve));
-  console.log(JSON.stringify({ tls: "verified", ...result }));
+  const ca = await operatorCa(target);
+  const result = await withVerifiedDatabase(target, ca, (connection) => verifyImportTarget(connection, values.approve));
+  console.log(JSON.stringify({ tls: ca ? "verified" : "disabled", ...result }));
   if (result.status === "occupied" || result.status === "existing-import") process.exitCode = 2;
 }
 

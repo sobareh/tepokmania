@@ -21,7 +21,7 @@ async function topUp(name: string) {
 
 beforeEach(async () => {
   await client.$transaction([
-    client.cashTransaction.deleteMany(), client.mabarDetail.deleteMany(), client.mabarSession.deleteMany(),
+    client.balanceAdjustment.deleteMany(), client.cashTransaction.deleteMany(), client.mabarDetail.deleteMany(), client.mabarSession.deleteMany(),
     client.depositTransaction.deleteMany(), client.player.deleteMany(), client.auditLog.deleteMany(),
     client.idempotencyRecord.deleteMany(), client.pinRateLimit.deleteMany(),
     client.setting.update({ where: { key: "price_per_shuttle" }, data: { value: 4500n } }),

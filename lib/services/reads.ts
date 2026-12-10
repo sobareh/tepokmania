@@ -6,16 +6,18 @@ type Tx = Prisma.TransactionClient;
 const sum = (values: bigint[]) => values.reduce((total, value) => total + value, 0n);
 const monthLabel = new Intl.DateTimeFormat("id-ID", { month: "short", year: "2-digit", timeZone: "UTC" });
 
-async function playerLedger(tx: Tx) {
+export async function playerLedger(tx: Tx) {
   const players = await tx.player.findMany({ orderBy: [{ normalizedName: "asc" }, { id: "asc" }], select: { id: true, name: true, isActive: true } });
   const topUps = await tx.depositTransaction.groupBy({ by: ["playerId"], _sum: { amount: true } });
   const charges = await tx.mabarDetail.groupBy({ by: ["playerId"], where: { session: { paymentMethod: "DEPOSIT" } }, _sum: { amount: true } });
+  const adjustments = await tx.balanceAdjustment.groupBy({ by: ["playerId"], _sum: { amount: true } });
   const byTopUp = new Map(topUps.map(({ playerId, _sum }) => [playerId, _sum.amount ?? 0n]));
   const byCharge = new Map(charges.map(({ playerId, _sum }) => [playerId, _sum.amount ?? 0n]));
+  const byAdjustment = new Map(adjustments.map(({ playerId, _sum }) => [playerId, _sum.amount ?? 0n]));
   return players.map((player) => {
     const topUp = byTopUp.get(player.id) ?? 0n;
     const used = byCharge.get(player.id) ?? 0n;
-    return { ...player, topUp, used, balance: topUp - used };
+    return { ...player, topUp, used, balance: topUp - used + (byAdjustment.get(player.id) ?? 0n) };
   });
 }
 
@@ -85,6 +87,7 @@ export async function getSessions(date: Date) {
 }
 
 const HISTORY_PAGE_SIZE = 25;
+export type PlayerHistoryKind = "TOP_UP" | "DEPOSIT" | "CASH" | "ADJUSTMENT";
 
 export async function getPlayerBalances(query: string, id: string, page: number) {
   return db().$transaction(async (tx) => {
@@ -93,7 +96,7 @@ export async function getPlayerBalances(query: string, id: string, page: number)
     if (!player) return { matches, player, history: [], more: false };
 
     const offset = (page - 1) * HISTORY_PAGE_SIZE;
-    const entries = await tx.$queryRaw<{ id: string; date: Date; amount: bigint; label: string; kind: "TOP_UP" | "DEPOSIT" | "CASH"; quantity: number | null }[]>`
+    const entries = await tx.$queryRaw<{ id: string; date: Date; amount: bigint; label: string; kind: PlayerHistoryKind; quantity: number | null }[]>`
       SELECT entry.id, entry.date, entry.amount, entry.label, entry.kind, entry.quantity
       FROM (
         SELECT d.id, d.transactionDate AS date, d.amount, 'Top-up deposit' AS label, 'TOP_UP' AS kind, NULL AS quantity, d.createdAt
@@ -101,6 +104,9 @@ export async function getPlayerBalances(query: string, id: string, page: number)
         UNION ALL
         SELECT d.id, s.sessionDate, d.amount, 'Patungan mabar', s.paymentMethod, d.quantity, s.createdAt
         FROM MabarDetail d JOIN MabarSession s ON d.sessionId = s.id WHERE d.playerId = ${player.id}
+        UNION ALL
+        SELECT a.id, a.adjustmentDate, a.amount, 'Penyesuaian saldo historis', 'ADJUSTMENT', NULL, a.createdAt
+        FROM BalanceAdjustment a WHERE a.playerId = ${player.id}
       ) entry ORDER BY entry.date DESC, entry.createdAt DESC, entry.id DESC LIMIT ${HISTORY_PAGE_SIZE + 1} OFFSET ${offset}
     `;
     const history = entries.slice(0, HISTORY_PAGE_SIZE).map((entry) => ({ ...entry, date: dateKey(entry.date) }));

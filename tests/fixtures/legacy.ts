@@ -1,5 +1,5 @@
 import { headers, sha, type Cell, type ImportSource, type Sheet, type SourceRow } from "../../scripts/migration/source";
-import { makePlan, reviewSchema } from "../../scripts/migration/plan";
+import { makePlan, rebuildPolicy, reviewSchema, type ImportPlan } from "../../scripts/migration/plan";
 
 export const fixtureDate = "2024-02-29";
 export const player = "Pemain Migrasi";
@@ -28,4 +28,20 @@ export function approvedFixture(source = legacyFixture()) {
     cash: { [cash.key]: "Synthetic receipt confirmed" },
     tariffs: { [deposit.key]: { tariff: "4500", evidence: "Synthetic tariff fixture" } },
   }));
+}
+
+export function rebuildFixture() {
+  const arrearsPlayer = "Pemain Tunggakan";
+  const source = legacyFixture([
+    sampleRow("Deposit_Pemain", 3, arrearsPlayer, 10000, 0, "?"),
+    sampleRow("Data_Mabar", 4, "MB-3", arrearsPlayer, fixtureDate, 4500, "Deposit"),
+  ]);
+  return { source, pending: approvedFixture(source) };
+}
+
+export function rebuildReview(plan: ImportPlan) {
+  return reviewSchema.parse({ ...plan.review, rebuild: {
+    policy: rebuildPolicy, approvedByOwner: true, sourceDigest: plan.sourceDigest, reconciliationDigest: plan.reconciliation.digest,
+    verification: { transactionLogs: "Synthetic logs verified", openingBalances: "Synthetic ledger starts at zero", payments: "Synthetic receipt verified" },
+  } });
 }

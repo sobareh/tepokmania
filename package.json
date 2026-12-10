@@ -27,7 +27,8 @@
     "admin:setup": "node scripts/admin-setup.mjs",
     "import:dry-run": "node --import tsx scripts/migration/cli.ts",
     "import:verify": "node --import tsx scripts/migration/verify-cli.ts",
-    "import:apply": "node --conditions=react-server --import tsx scripts/migration/apply-cli.ts"
+    "import:apply": "node --conditions=react-server --import tsx scripts/migration/apply-cli.ts",
+    "balances:adjust": "node --conditions=react-server --import tsx scripts/migration/adjust-balances-cli.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "5",

@@ -39,6 +39,7 @@ model Player {
   updatedAt     DateTime             @updatedAt @db.DateTime(3)
   deposits      DepositTransaction[]
   details       MabarDetail[]
+  adjustments   BalanceAdjustment[]
 
   @@index([isActive, normalizedName])
 }
@@ -119,8 +120,23 @@ model AuditLog {
   entityId   String     @db.Char(36)
   metadata   Json
   createdAt  DateTime   @default(now()) @db.DateTime(3)
+  balanceAdjustments BalanceAdjustment[]
 
   @@index([entityType, entityId])
+}
+
+model BalanceAdjustment {
+  id             String   @id @db.Char(36)
+  auditId        String   @db.Char(36)
+  playerId       String   @db.Char(36)
+  amount         BigInt
+  adjustmentDate DateTime @db.Date
+  createdAt      DateTime @default(now()) @db.DateTime(3)
+  audit          AuditLog @relation(fields: [auditId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  player         Player   @relation(fields: [playerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([auditId, playerId])
+  @@index([playerId, adjustmentDate, createdAt])
 }
 
 model IdempotencyRecord {
