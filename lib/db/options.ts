@@ -1,13 +1,13 @@
 export class DatabaseConfigurationError extends Error {}
 
 export function parseDatabaseAddress(address: string | undefined) {
-  if (!address || !URL.canParse(address)) throw new Error("MySQL URL is missing or invalid.");
+  if (!address || !URL.canParse(address)) throw new DatabaseConfigurationError("MySQL URL is missing or invalid.");
   const url = new URL(address);
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   const database = url.pathname.slice(1);
   if (url.protocol !== "mysql:" || url.search || url.hash || !url.username || !url.password ||
       !/^[A-Za-z0-9_]{1,64}$/.test(database) || !host || Number(url.port) > 65535 || url.port === "0") {
-    throw new Error("Use a MySQL URL with credentials, a schema and no query options.");
+    throw new DatabaseConfigurationError("Use a MySQL URL with credentials, a schema and no query options.");
   }
   const port = Number(url.port || "3306");
   const loopback = host === "127.0.0.1" || host === "localhost";
@@ -34,7 +34,7 @@ export function databaseOptions(address: string | undefined, config: {
   const { url, host, port, database } = target;
   const mode = databaseConnectionMode(target);
   const connectionLimit = config.limit ?? 2;
-  if (!Number.isInteger(connectionLimit) || connectionLimit < 1 || connectionLimit > 10) throw new Error("MySQL connection limit must be between 1 and 10.");
+  if (!Number.isInteger(connectionLimit) || connectionLimit < 1 || connectionLimit > 10) throw new DatabaseConfigurationError("MySQL connection limit must be between 1 and 10.");
   const options = {
     port, database, user: decodeURIComponent(url.username), password: decodeURIComponent(url.password),
     connectionLimit, timezone: "+00:00",

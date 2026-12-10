@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { db } from "@/lib/db/client";
+import { db, observeDatabase } from "@/lib/db/client";
 import { Prisma } from "@/lib/db/generated/client";
 import { AppError } from "@/lib/errors";
 import { normalizeName, parseDate } from "@/lib/format";
@@ -20,26 +20,28 @@ async function withIdempotency(
   write: (tx: Tx) => Promise<Result>,
 ) {
   const fingerprint = createHash("sha256").update(JSON.stringify([operation, payload])).digest("hex");
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const result = await db().$transaction(async (tx) => {
-        await tx.idempotencyRecord.create({ data: { key, fingerprint } });
-        const result = await write(tx);
-        await tx.idempotencyRecord.update({ where: { key }, data: { result } });
-        return result;
-      });
-      return { result, replayed: false };
-    } catch (error) {
-      if (isPrismaError(error, "P2034") && attempt < 2) continue;
-      if (!isPrismaError(error, "P2002")) throw error;
-      const existing = await db().idempotencyRecord.findUnique({ where: { key } });
-      if (!existing) throw error;
-      if (existing.fingerprint !== fingerprint) {
-        throw new AppError(409, "KEY_REUSED", "Referensi pengiriman sudah dipakai untuk transaksi lain.");
+  return observeDatabase(`write_${operation.toLowerCase()}`, async () => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const result = await db().$transaction(async (tx) => {
+          await tx.idempotencyRecord.create({ data: { key, fingerprint } });
+          const result = await write(tx);
+          await tx.idempotencyRecord.update({ where: { key }, data: { result } });
+          return result;
+        });
+        return { result, replayed: false };
+      } catch (error) {
+        if (isPrismaError(error, "P2034") && attempt < 2) continue;
+        if (!isPrismaError(error, "P2002")) throw error;
+        const existing = await db().idempotencyRecord.findUnique({ where: { key } });
+        if (!existing) throw error;
+        if (existing.fingerprint !== fingerprint) {
+          throw new AppError(409, "KEY_REUSED", "Referensi pengiriman sudah dipakai untuk transaksi lain.");
+        }
+        return { result: existing.result as Result, replayed: true };
       }
-      return { result: existing.result as Result, replayed: true };
     }
-  }
+  }, true);
 }
 
 async function activePlayers(tx: Tx, ids: string[]) {
@@ -49,7 +51,8 @@ async function activePlayers(tx: Tx, ids: string[]) {
   if (players.length !== ids.length) throw new AppError(422, "PLAYER_INACTIVE", "Pilih pemain yang masih aktif.");
 }
 
-export async function getTariff(tx: Tx = db(), lock = false) {
+export async function getTariff(tx?: Tx, lock = false): Promise<number> {
+  if (!tx) return observeDatabase("shuttlecock_tariff", () => getTariff(db(), lock));
   const row = lock
     ? (await tx.$queryRaw<{ value: bigint }[]>`SELECT value FROM Setting WHERE \`key\` = ${TARIFF_KEY} FOR SHARE`)[0]
     : await tx.setting.findUnique({ where: { key: TARIFF_KEY } });

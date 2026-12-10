@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createConnection } from "mariadb";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { db } from "@/lib/db/client";
-import { parseDate } from "@/lib/format";
+import { checkDatabaseHealth, db, observeDatabase } from "@/lib/db/client";
+import { parseDate, todayJakarta } from "@/lib/format";
 import { checkLimitedPin } from "@/lib/security/limiter";
 import { getArrears, getDashboard, getPlayerBalances, getSessions } from "@/lib/services/reads";
 import { saveDeposit, saveExpense, saveMabar } from "@/lib/services/writes";
@@ -30,6 +30,65 @@ beforeEach(async () => {
 afterAll(() => client.$disconnect());
 
 describe("MySQL ledger", () => {
+  it("reuses the runtime client and serves consistent snapshot reads and an uncached health query", async () => {
+    expect(db()).toBe(client);
+    const empty = await getDashboard();
+    expect(empty).toMatchObject({ balance: 0n, arrearsTotal: 0n, arrearsCount: 0 });
+    expect(empty.months).toHaveLength(6);
+    expect(empty.months.every(({ inflow, outflow }) => inflow === "0" && outflow === "0")).toBe(true);
+
+    const first = await topUp("Pemain Snapshot");
+    await saveExpense({ ...expense(), date: todayJakarta() });
+    const [dashboard, player, missing, arrears, health] = await Promise.all([
+      getDashboard(), getPlayerBalances("snapshot", first.playerId, 1), getPlayerBalances("missing", first.playerId, 1),
+      getArrears(), checkDatabaseHealth(),
+    ]);
+    expect(dashboard).toMatchObject({ inflow: 100000n, outflow: 90000n, balance: 10000n });
+    expect(dashboard.months.at(-1)?.outflow).toBe("90000");
+    expect(player.player?.balance).toBe(100000n);
+    expect(player.history).toHaveLength(1);
+    expect(missing).toMatchObject({ matches: [], history: [], more: false });
+    expect(arrears).toEqual({ total: 0n, players: [] });
+    expect(health).toMatchObject({ ok: true, acquireMs: expect.any(Number), queryMs: expect.any(Number) });
+  });
+
+  it("diagnoses an interactive acquisition timeout and releases the pool for later reads", async () => {
+    const limit = Number(process.env.DATABASE_CONNECTION_LIMIT ?? "5");
+    const gate = Promise.withResolvers<void>();
+    const occupied = Array.from({ length: limit }, () => {
+      const entered = Promise.withResolvers<void>();
+      const transaction = client.$transaction(async () => {
+        entered.resolve();
+        await gate.promise;
+      });
+      return { entered: entered.promise, transaction };
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await Promise.all(occupied.map(({ entered }) => entered));
+      await expect(observeDatabase("fixture_transaction", () => client.$transaction(async () => {}, { maxWait: 50 }), true))
+        .rejects.toMatchObject({ code: "P2028" });
+      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: "db_operation_failed", operation: "fixture_transaction",
+        category: "transaction_acquire_timeout", pool: expect.objectContaining({ active: limit, idle: 0 }) }));
+    } finally {
+      gate.resolve();
+      await Promise.all(occupied.map(({ transaction }) => transaction));
+      warn.mockRestore();
+    }
+    expect(await checkDatabaseHealth()).toMatchObject({ ok: true });
+  });
+
+  it("logs slow execution without recording SQL text or query parameters", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await observeDatabase("fixture_slow_query", () => client.$queryRaw`SELECT SLEEP(1.1), ${"private fixture value"} AS value`);
+      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: "db_slow_query", durationMs: expect.any(Number) }));
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/private fixture value|SELECT SLEEP/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("reconciles the four required transactions and counts cash once", async () => {
     const first = await topUp("Pemain Uji A");
     expect(first.receipt).toMatchObject({ type: "IN", category: "DEPOSIT", amount: 100000n, transactionDate: parseDate(date) });

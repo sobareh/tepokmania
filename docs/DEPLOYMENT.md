@@ -82,6 +82,25 @@ Untuk rehearsal jalankan `pnpm.cmd test:ops`. Skrip menggunakan port loopback 33
 - Basis data membatasi 50 koneksi total dan 40 koneksi akun runtime. Dengan pool awal 2, uji beban terkontrol dan cek puncak koneksi sebelum rilis. Jika batas terlampaui, turunkan pool atau batasi kapasitas deployment sebelum menaikkan batas server. Catat observasi TLS, latency, tekanan koneksi, cadangan, dan error 5xx. Tes dua sumber Vercel dan percobaan header IP palsu untuk memastikan hanya header platform tepercaya yang menentukan kuota PIN.
 - Terapkan perlindungan Vercel atau pembatasan akses jaringan ke seluruh URL yang memiliki data aktual. Laman saldo, tunggakan, dan PNG memuat nama tampilan serta nilai keuangan. Dapatkan persetujuan pemilik sebelum akses internet publik. Verifikasi worker dan manifest tersedia melalui gate yang sama. `APP_ORIGIN` harus sesuai dengan hostname yang dipakai klub.
 
+### Koneksi runtime dan P2028
+
+Set `DATABASE_CONNECTION_MODE=tls`, `DATABASE_URL`, dan `DATABASE_CA_PEM_BASE64` untuk Vercel. Gunakan akun runtime dan nama DNS yang tercantum di sertifikat. Batas pool `DATABASE_CONNECTION_LIMIT=2` adalah titik awal. Satu instance Node.js memakai ulang satu Prisma Client dan satu pool. Replika, fungsi terpisah, dan deployment yang tumpang tindih dapat memiliki pool sendiri. Pool membuka koneksi sesuai permintaan dan melepas koneksi idle setelah 30 detik.
+
+Boleh menguji `DATABASE_CONNECTION_LIMIT=5` setelah mengukur antrean dan jumlah koneksi. Dengan batas akun runtime 40 pada contoh OCI, delapan pool penuh berukuran 5 dapat menghabiskan jatah akun dan enam pool penuh sudah memakai 30 koneksi. Hitung semua replika yang berbagi akun, termasuk deployment saat transisi, menggunakan batas MySQL aktual. Bandingkan `Threads_connected`, `Max_used_connections`, dan koneksi akun runtime pada jam sibuk sebelum menaikkan limit.
+
+Handshake driver diberi waktu 5 detik, antrean pool 12 detik, dan socket yang tidak aktif saat menunggu data 35 detik. Transaksi interaktif Prisma memakai `maxWait` 15 detik dan `timeout` 30 detik. Verifikasi PIN tetap membatasi durasi transaksi aktif ke 12 detik. Pastikan batas durasi fungsi Vercel menyediakan setidaknya 60 detik untuk inisialisasi, antrean, transaksi, dan overhead permintaan. Dashboard, saldo, dan tunggakan membaca snapshot InnoDB dalam satu pernyataan SQL. Riwayat mabar tidak membuka transaksi interaktif. Operasi tulis tetap atomik.
+
+Log runtime `db_connection_failed` mencatat kegagalan koneksi, sedangkan `db_operation_failed` mencantumkan nama operasi seperti `dashboard`, `player_balances`, `arrears`, dan `mabar_history`. Kategori membedakan DNS, timeout TCP yang dilaporkan OS, timeout koneksi/handshake driver, TLS, autentikasi, batas koneksi MySQL, antrean pool, dan batas waktu transaksi interaktif. `db_slow_query` mencatat waktu query Prisma mulai 1 detik. Pengukuran query Prisma dapat mencakup waktu menunggu pool. Periksa jumlah koneksi aktif/idle, panjang antrean, dan hasil health check untuk membedakannya. Log ini hanya berisi kategori, nama operasi tetap, durasi, dan angka pool.
+
+Health check opsional memakai pool runtime yang sama. Buat `DATABASE_HEALTH_TOKEN` acak 32 byte dalam format 64 digit heksadesimal huruf kecil dan simpan sebagai secret server di Vercel. Endpoint merespons 404 tanpa token yang tepat, 200 jika `SELECT 1` sukses, dan 503 dengan kategori yang sudah disanitasi jika gagal. `acquireMs` mencakup antrean dan handshake koneksi baru. `queryMs` mengukur `SELECT 1` setelah koneksi dipinjam. Endpoint memakai `no-store`.
+
+```powershell
+$uri = 'https://HOSTNAME-TEPOKMANIA/api/health/db'
+Invoke-RestMethod -Uri $uri -Headers @{ Authorization = "Bearer $env:DATABASE_HEALTH_TOKEN" }
+```
+
+Jalankan satu health check setelah deploy dan bandingkan dengan log rute yang gagal. Untuk `connection_timeout` generik, periksa DNS endpoint dan akses TCP dari jalur egress Vercel ke OCI. Untuk `pool_exhausted`, periksa kapasitas MySQL dan query lambat sebelum menambah slot. Jika muncul `transaction_acquire_timeout`, gunakan waktu, nama operasi, dan angka pool untuk mencari penundaan saat Prisma memulai transaksi. Simpan log SQL mentah dan debug driver untuk fixture lokal.
+
 ## Backup dan rollback
 
 Buat backup harian dengan akun backup melalui TLS dan letakkan pada OCI Object Storage privat dengan enkripsi, akses operator terbatas, dan retensi awal 30 hari. Ambil backup tambahan sebelum migrasi skema dan sebelum cutover. Simpan ekspor Sheets final, tinjauan, digest, dan hasil verifikasi secara privat. Bila pemilik memerlukan RPO di bawah interval backup, persiapkan binlog dan uji restore point-in-time terlebih dahulu.

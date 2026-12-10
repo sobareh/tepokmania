@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { createConnection, type Connection } from "mariadb";
+import { databaseFailure } from "@/lib/db/diagnostics";
 import { databaseConnectionMode, DatabaseConfigurationError, databaseOptions, parseDatabaseAddress } from "@/lib/db/options";
 
 export class DatabaseCommandError extends Error {}
@@ -61,5 +62,5 @@ export function databaseErrorMessage(error: unknown) {
   if (error instanceof DatabaseCommandError || error instanceof DatabaseConfigurationError) return error.message;
   const raw = error instanceof Error && "code" in error ? error.code : undefined;
   const code = typeof raw === "string" && /^(?:ER_[A-Z0-9_]+|E[A-Z0-9_]+|P[0-9]{4})$/.test(raw) ? raw : undefined;
-  return `Database check failed${code ? ` (${code})` : ""}. Verify the network, credentials, CA and certificate hostname.`;
+  return `Database check failed (${databaseFailure(error)}${code ? `, ${code}` : ""}). Verify the network, credentials, CA and certificate hostname.`;
 }
