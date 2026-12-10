@@ -2,6 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { databaseErrorCodes } from "@/lib/db/diagnostics";
 import { AppError } from "@/lib/errors";
 import { checkGrant, grantCookie, securityConfig } from "./grant";
 
@@ -70,6 +71,8 @@ export function errorResponse(error: unknown) {
     if (error.data?.retryAfter) headers.set("Retry-After", String(error.data.retryAfter));
     return NextResponse.json({ code: error.code, message: error.message, ...error.data }, { status: error.status, headers });
   }
+  const codes = databaseErrorCodes(error);
+  if (codes.length) console.warn({ event: "database_request_failed", codes });
   return NextResponse.json({ code: "UNAVAILABLE", message: "Sistem sedang tidak tersedia. Coba lagi." }, { status: 503, headers: privateHeaders });
 }
 

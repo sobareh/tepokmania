@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { databaseOptions } from "@/lib/db/options";
 import { confirmedTarget, databaseErrorMessage, operatorCa, withVerifiedDatabase } from "../db-connection";
 import { loadEnvironment } from "../environment.mjs";
 import { ImportBlocked } from "./errors";
@@ -18,7 +19,7 @@ async function main() {
 
   const { createDatabaseClient } = await import("@/lib/db/client");
   const { applyPlan } = await import("./apply");
-  const client = createDatabaseClient(target.url.toString(), { caPem: ca?.caPem, limit: 1 });
+  const client = createDatabaseClient(databaseOptions(target.url.toString(), ca), 1);
   try {
     const result = await applyPlan(client, plan, values.approve);
     console.log(result.replayed ? "Approved import already present and verified. No rows added." : "Approved historical import committed and verified.");

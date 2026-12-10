@@ -162,10 +162,28 @@ try {
   const caPem = await readFile(ca, "utf8");
   process.env.DATABASE_URL = url("runtime");
   process.env.DATABASE_CA_PEM_BASE64 = Buffer.from(caPem).toString("base64");
-  shell("Runtime connection check", process.execPath, ["--import", "tsx", "scripts/db-check.ts", "--target", target]);
+  const probe = ["--conditions=react-server", "--import", "tsx", "scripts/db-check.ts", "--prisma", "--target"];
+  const good = shell("Runtime connection check", process.execPath, [...probe, target]).toString();
+  if (!good.includes("Direct MariaDB SELECT 1 passed") || !good.includes("Prisma MabarSession.findMany passed")) {
+    throw new Error("Runtime check must verify the direct and Prisma connection in order.");
+  }
+  const wrongPassword = new URL(url("runtime"));
+  wrongPassword.password = "synthetic-incorrect-password";
+  const denied = shell("Direct runtime authentication check", process.execPath, [...probe, target], {
+    ...process.env, DATABASE_URL: wrongPassword.toString(),
+  }, undefined, 1).toString();
+  if (!denied.includes("ER_ACCESS_DENIED_ERROR") || denied.includes(wrongPassword.password)) {
+    throw new Error("Runtime check did not report the original authentication code safely.");
+  }
+  const wrongName = shell("Direct runtime hostname check", process.execPath, [...probe, `127.0.0.1:${port}/${testSchema}`], {
+    ...process.env, DATABASE_URL: url("runtime", "127.0.0.1"),
+  }, undefined, 1).toString();
+  if (!/ERR_TLS_CERT_ALTNAME_INVALID|ER_TLS_IDENTITY_ERROR/.test(wrongName)) {
+    throw new Error("Runtime check did not report the original TLS hostname error.");
+  }
   shell("Runtime rejects a different target", process.execPath, ["--import", "tsx", "scripts/db-check.ts",
     "--target", `localhost:${port}/wrong_schema`], process.env, undefined, 1);
-  const runtime = createDatabaseClient(url("runtime"), { caPem, limit: 1 });
+  const runtime = createDatabaseClient(databaseOptions(url("runtime"), { caPem }), 1);
   try {
     if ((await getDashboard()).balance !== 19000n) throw new Error("Unexpected imported balance.");
     await expectFailure(() => runtime.player.deleteMany(), "Runtime can delete financial data.");

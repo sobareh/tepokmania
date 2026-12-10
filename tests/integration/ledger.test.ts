@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createConnection } from "mariadb";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkDatabaseHealth, db, observeDatabase } from "@/lib/db/client";
+import { createDatabaseClient, db } from "@/lib/db/client";
+import { databaseOptions } from "@/lib/db/options";
 import { parseDate, todayJakarta } from "@/lib/format";
 import { checkLimitedPin } from "@/lib/security/limiter";
 import { getArrears, getDashboard, getPlayerBalances, getSessions } from "@/lib/services/reads";
@@ -30,7 +31,7 @@ beforeEach(async () => {
 afterAll(() => client.$disconnect());
 
 describe("MySQL ledger", () => {
-  it("reuses the runtime client and serves consistent snapshot reads and an uncached health query", async () => {
+  it("reuses the runtime client and serves consistent snapshot reads", async () => {
     expect(db()).toBe(client);
     const empty = await getDashboard();
     expect(empty).toMatchObject({ balance: 0n, arrearsTotal: 0n, arrearsCount: 0 });
@@ -39,9 +40,9 @@ describe("MySQL ledger", () => {
 
     const first = await topUp("Pemain Snapshot");
     await saveExpense({ ...expense(), date: todayJakarta() });
-    const [dashboard, player, missing, arrears, health] = await Promise.all([
+    const [dashboard, player, missing, arrears] = await Promise.all([
       getDashboard(), getPlayerBalances("snapshot", first.playerId, 1), getPlayerBalances("missing", first.playerId, 1),
-      getArrears(), checkDatabaseHealth(),
+      getArrears(),
     ]);
     expect(dashboard).toMatchObject({ inflow: 100000n, outflow: 90000n, balance: 10000n });
     expect(dashboard.months.at(-1)?.outflow).toBe("90000");
@@ -49,13 +50,11 @@ describe("MySQL ledger", () => {
     expect(player.history).toHaveLength(1);
     expect(missing).toMatchObject({ matches: [], history: [], more: false });
     expect(arrears).toEqual({ total: 0n, players: [] });
-    expect(health).toMatchObject({ ok: true, acquireMs: expect.any(Number), queryMs: expect.any(Number) });
   });
 
-  it("diagnoses an interactive acquisition timeout and releases the pool for later reads", async () => {
-    const limit = Number(process.env.DATABASE_CONNECTION_LIMIT ?? "5");
+  it("releases the pool after an interactive acquisition timeout", async () => {
     const gate = Promise.withResolvers<void>();
-    const occupied = Array.from({ length: limit }, () => {
+    const occupied = Array.from({ length: 2 }, () => {
       const entered = Promise.withResolvers<void>();
       const transaction = client.$transaction(async () => {
         entered.resolve();
@@ -63,28 +62,28 @@ describe("MySQL ledger", () => {
       });
       return { entered: entered.promise, transaction };
     });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       await Promise.all(occupied.map(({ entered }) => entered));
-      await expect(observeDatabase("fixture_transaction", () => client.$transaction(async () => {}, { maxWait: 50 }), true))
+      await expect(client.$transaction(async () => {}, { maxWait: 50 }))
         .rejects.toMatchObject({ code: "P2028" });
-      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: "db_operation_failed", operation: "fixture_transaction",
-        category: "transaction_acquire_timeout", pool: expect.objectContaining({ active: limit, idle: 0 }) }));
     } finally {
       gate.resolve();
       await Promise.all(occupied.map(({ transaction }) => transaction));
-      warn.mockRestore();
     }
-    expect(await checkDatabaseHealth()).toMatchObject({ ok: true });
+    await expect(client.$queryRaw`SELECT 1`).resolves.toHaveLength(1);
   });
 
-  it("logs slow execution without recording SQL text or query parameters", async () => {
+  it("logs the underlying driver authentication code when Prisma reports a pool timeout", async () => {
+    const url = new URL(process.env.DATABASE_URL!);
+    url.password = "synthetic-invalid-password";
+    const rejected = createDatabaseClient({ ...databaseOptions(url.toString()), acquireTimeout: 600 }, 1);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      await observeDatabase("fixture_slow_query", () => client.$queryRaw`SELECT SLEEP(1.1), ${"private fixture value"} AS value`);
-      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: "db_slow_query", durationMs: expect.any(Number) }));
-      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/private fixture value|SELECT SLEEP/);
+      await expect(rejected.mabarSession.findMany({ take: 1 })).rejects.toMatchObject({ code: "P2039" });
+      expect(warn).toHaveBeenCalledWith({ event: "database_driver_error", codes: ["ER_ACCESS_DENIED_ERROR", "1045"] });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(url.password);
     } finally {
+      await rejected.$disconnect();
       warn.mockRestore();
     }
   });

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { createConnection, type Connection } from "mariadb";
-import { databaseFailure } from "@/lib/db/diagnostics";
+import { databaseErrorCodes } from "@/lib/db/diagnostics";
 import { databaseConnectionMode, DatabaseConfigurationError, databaseOptions, parseDatabaseAddress } from "@/lib/db/options";
 
 export class DatabaseCommandError extends Error {}
@@ -40,11 +40,8 @@ export async function withVerifiedDatabase<T>(
   ca: TlsConfig | undefined,
   check: (connection: Connection) => Promise<T>,
 ) {
-  const options = databaseOptions(target.url.toString(), { ...ca, limit: 1 });
-  const connection = await createConnection({
-    ...options,
-    connectTimeout: 5000, socketTimeout: 10000,
-  });
+  const options = databaseOptions(target.url.toString(), ca);
+  const connection = await createConnection({ ...options, socketTimeout: 10_000 });
   try {
     const [identity]: { schemaName: string | null }[] = await connection.query("SELECT DATABASE() AS schemaName");
     if (identity?.schemaName !== target.database) throw new DatabaseCommandError("The server returned a different database identity.");
@@ -60,7 +57,6 @@ export async function withVerifiedDatabase<T>(
 
 export function databaseErrorMessage(error: unknown) {
   if (error instanceof DatabaseCommandError || error instanceof DatabaseConfigurationError) return error.message;
-  const raw = error instanceof Error && "code" in error ? error.code : undefined;
-  const code = typeof raw === "string" && /^(?:ER_[A-Z0-9_]+|E[A-Z0-9_]+|P[0-9]{4})$/.test(raw) ? raw : undefined;
-  return `Database check failed (${databaseFailure(error)}${code ? `, ${code}` : ""}). Verify the network, credentials, CA and certificate hostname.`;
+  const codes = databaseErrorCodes(error);
+  return `Database check failed${codes.length ? ` (${codes.join(" → ")})` : ""}. Verify the network, credentials, CA and certificate hostname.`;
 }

@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 export class DatabaseConfigurationError extends Error {}
 
 export function parseDatabaseAddress(address: string | undefined) {
@@ -28,24 +30,26 @@ export function databaseConnectionMode({ loopback }: Pick<ReturnType<typeof pars
 export function databaseOptions(address: string | undefined, config: {
   caPem?: string;
   caBase64?: string;
-  limit?: number;
 } = {}) {
   const target = parseDatabaseAddress(address);
   const { url, host, port, database } = target;
   const mode = databaseConnectionMode(target);
-  const connectionLimit = config.limit ?? 2;
-  if (!Number.isInteger(connectionLimit) || connectionLimit < 1 || connectionLimit > 10) throw new DatabaseConfigurationError("MySQL connection limit must be between 1 and 10.");
   const options = {
     port, database, user: decodeURIComponent(url.username), password: decodeURIComponent(url.password),
-    connectionLimit, timezone: "+00:00",
+    connectTimeout: 5_000, timezone: "+00:00",
   };
   if (mode === "local") {
     // Pin localhost to IPv4 loopback before allowing MySQL's local RSA password exchange.
     return { ...options, host: "127.0.0.1", allowPublicKeyRetrieval: true, ssl: undefined };
   }
-  if (config.caPem && config.caBase64) throw new DatabaseConfigurationError("Configure a single MySQL CA source.");
   const ca = config.caPem ?? (config.caBase64 ? Buffer.from(config.caBase64, "base64").toString("utf8") : undefined);
   if (!ca) throw new DatabaseConfigurationError("TLS requires a verified MySQL CA. Set DATABASE_CA_PEM_BASE64 for the runtime connection.");
   if (!ca.includes("-----BEGIN CERTIFICATE-----")) throw new DatabaseConfigurationError("Invalid MySQL CA certificate.");
-  return { ...options, host, ssl: { ca, rejectUnauthorized: true, minVersion: "TLSv1.2" as const } };
+  return { ...options, host, ssl: { ca, rejectUnauthorized: true, minVersion: "TLSv1.2" as const,
+    ...(isIP(host) ? {} : { servername: host }),
+  } };
+}
+
+export function runtimeDatabaseOptions() {
+  return databaseOptions(process.env.DATABASE_URL, { caBase64: process.env.DATABASE_CA_PEM_BASE64 });
 }

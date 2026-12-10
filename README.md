@@ -9,7 +9,7 @@ Gunakan database Tepokmania khusus yang sudah tersedia. Isi konfigurasi runtime 
 ```powershell
 pnpm.cmd install --frozen-lockfile
 pnpm.cmd db:generate
-pnpm.cmd db:check --target 'mysql.example.net:3306/kas_tepokmania'
+pnpm.cmd db:check --target 'mysql.example.net:3306/kas_tepokmania' --prisma
 pnpm.cmd build
 pnpm.cmd start
 ```

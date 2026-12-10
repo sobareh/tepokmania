@@ -17,7 +17,6 @@ const env = {
   DATABASE_URL: localDatabaseUrl(process.env.TEST_DATABASE_URL, suite === "integration" ? "tepokmania_test" : "tepokmania_e2e"),
   DATABASE_CONNECTION_MODE: "local",
   DATABASE_CA_PEM_BASE64: "",
-  DATABASE_CONNECTION_LIMIT: "5",
   TPK_VERIFIED_PRISMA_URL: "",
   APP_ORIGIN: suite === "pwa" ? "http://127.0.0.1:3103" : "http://127.0.0.1:3101",
   ADMIN_PIN_HASH: `scrypt:${salt.toString("hex")}:${hash}`,

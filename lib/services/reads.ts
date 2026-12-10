@@ -1,4 +1,4 @@
-import { db, observeDatabase } from "@/lib/db/client";
+import { db, readDatabase } from "@/lib/db/client";
 import { Prisma } from "@/lib/db/generated/client";
 import { dateKey, normalizeName, parseDate, todayJakarta } from "@/lib/format";
 
@@ -53,7 +53,7 @@ export async function getDashboard() {
     return { key: dateKey(date).slice(0, 7), label: monthLabel.format(date), inflow: 0n, outflow: 0n };
   });
 
-  return observeDatabase("dashboard", async () => {
+  return readDatabase("dashboard", async () => {
     const rows = await db().$queryRaw<{
       inflow: string; outflow: string; arrearsTotal: string; arrearsCount: bigint;
       monthKey: string | null; monthIn: string | null; monthOut: string | null;
@@ -96,20 +96,20 @@ export async function getDashboard() {
 }
 
 export async function getArrears() {
-  return observeDatabase("arrears", async () => {
+  return readDatabase("arrears", async () => {
     const players = arrearsFrom(await playerLedger(db()));
     return { total: sum(players.map(({ balance }) => -balance)), players: players.map(({ id, name, balance }) => ({ id, name, amount: (-balance).toString() })) };
   });
 }
 
 export async function getActivePlayers() {
-  return observeDatabase("active_players", () => db().player.findMany({
+  return readDatabase("active_players", () => db().player.findMany({
     where: { isActive: true }, select: { id: true, name: true }, orderBy: [{ normalizedName: "asc" }, { id: "asc" }],
   }));
 }
 
 export async function getSessions(date: Date) {
-  const sessions = await observeDatabase("mabar_history", () => db().mabarSession.findMany({
+  const sessions = await readDatabase("mabar_history", () => db().mabarSession.findMany({
     where: { sessionDate: date }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     include: { details: { orderBy: { player: { normalizedName: "asc" } }, include: { player: { select: { name: true } } } }, receipt: { select: { amount: true } } },
   }));
@@ -128,7 +128,7 @@ const HISTORY_PAGE_SIZE = 25;
 export type PlayerHistoryKind = "TOP_UP" | "DEPOSIT" | "CASH" | "ADJUSTMENT";
 
 export async function getPlayerBalances(query: string, id: string, page: number) {
-  return observeDatabase("player_balances", async () => {
+  return readDatabase("player_balances", async () => {
     const offset = (page - 1) * HISTORY_PAGE_SIZE;
     const rows = await db().$queryRaw<(LedgerRow & { historyId: string | null; entryDate: Date | null; amount: string | null;
       label: string | null; kind: PlayerHistoryKind | null; quantity: number | null })[]>`

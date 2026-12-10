@@ -2,38 +2,37 @@
 
 Gunakan schema MySQL khusus Tepokmania yang sudah ada di OCI. Contoh memakai `kas_tepokmania`. Ganti dengan nama schema dan hostname aktual yang disetujui. Runbook ini memisahkan koneksi aplikasi, pengecekan akun impor, dan perubahan DDL.
 
-## Koneksi ke MySQL OCI yang sudah ada
+## Vercel dan MySQL OCI
 
-Pastikan workstation atau runtime Vercel dapat mencapai endpoint OCI melalui jalur yang diizinkan. Nama DNS pada URL harus cocok dengan sertifikat server. Simpan CA PEM resmi endpoint secara privat. Terapkan allowlist pada NSG, security list, dan firewall host. Port MySQL tidak memerlukan akses publik.
-
-Simpan konfigurasi runtime dalam `.env.production.local` yang diabaikan Git. Ganti placeholder dengan nilai privat dan lakukan URL encoding untuk nama pengguna serta kata sandi dalam URL.
+Gunakan preset Next.js dan Node.js 24. `vercel.json` menjalankan instalasi sesuai lockfile, membuat Prisma Client, dan membangun aplikasi. Atur lima variabel berikut di scope Production.
 
 ```dotenv
 DATABASE_URL="mysql://RUNTIME_USER:URL_ENCODED_PASSWORD@mysql.example.net:3306/kas_tepokmania"
-DATABASE_CONNECTION_MODE=tls
 DATABASE_CA_PEM_BASE64="BASE64_DARI_CA_PEM"
-DATABASE_CONNECTION_LIMIT=2
-APP_ORIGIN="http://127.0.0.1:3000"
-ADMIN_PIN_HASH=
-ADMIN_COOKIE_SECRET=
+APP_ORIGIN="https://HOSTNAME-TEPOKMANIA"
+ADMIN_PIN_HASH="HASIL_ADMIN_SETUP"
+ADMIN_COOKIE_SECRET="HASIL_ADMIN_SETUP"
 ```
 
-Untuk `pnpm.cmd start` lokal, origin contoh tetap loopback. Untuk Vercel, gunakan origin HTTPS kanonis dari deployment. PIN admin tetap terkunci sampai hash dan signing secret yang disetujui tersedia. Jalankan `pnpm.cmd admin:setup` secara interaktif untuk menghasilkan keduanya.
+Gunakan akun runtime dan URL-encode nama pengguna serta kata sandi. Host DNS harus cocok dengan sertifikat MySQL. `DATABASE_CA_PEM_BASE64` adalah CA PEM tepercaya yang dikodekan sebagai satu baris. Gunakan origin HTTPS kanonis dan jalankan `pnpm.cmd admin:setup` untuk membuat hash PIN dan secret cookie. Pool driver dibatasi dua koneksi per instance. `DATABASE_CONNECTION_MODE=local` khusus pengembangan pada `127.0.0.1` atau `localhost`. TLS merupakan default.
+
+Pastikan jalur keluar Vercel diizinkan oleh firewall host dan allowlist OCI. Gunakan satu region yang dekat dengan OCI. Lindungi halaman dan PNG yang berisi data aktual dengan akses yang disetujui pemilik. Gunakan data sintetis untuk scope Preview.
+
+### Diagnosis koneksi baca-saja
+
+Untuk pemeriksaan dari workstation yang punya akses jaringan ke OCI, simpan konfigurasi database dalam `.env.production.local` yang diabaikan Git. Jika `.env` lokal berisi `DATABASE_CONNECTION_MODE=local`, set `DATABASE_CONNECTION_MODE=tls` di `.env.production.local` atau pada sesi PowerShell agar pemeriksaan memakai TLS.
 
 ```powershell
 $target = 'mysql.example.net:3306/kas_tepokmania'
 $env:DATABASE_CONNECTION_MODE = 'tls'
 $env:DATABASE_CA_PEM_BASE64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\private\mysql-ca.pem'))
-pnpm.cmd install --frozen-lockfile
-pnpm.cmd db:check --target $target
 pnpm.cmd db:generate
-pnpm.cmd build
-pnpm.cmd start
+pnpm.cmd db:check --target $target --prisma
 ```
 
-`db:check` membuka koneksi TLS dan memeriksa identitas schema melalui sesi itu. Ia dapat digunakan sebelum Prisma Client dibuat. Alur runtime OCI tidak memerlukan Docker atau server MySQL lokal.
+`db:check` menegosiasikan TLS, memeriksa schema, dan menjalankan `SELECT 1` melalui koneksi MariaDB langsung. Opsi `--prisma` melanjutkan pemeriksaan dengan `SELECT 1` dan `MabarSession.findMany` hanya jika koneksi langsung berhasil. Jika gagal di Vercel, lihat `database_driver_error` di Function Logs. Pesan `pool failed to retrieve a connection from pool` dengan `45028` dan `active=0 idle=0` berarti driver menyimpan kegagalan saat membuat koneksi. Ikuti kode penyebab seperti `ENOTFOUND` (DNS), `ECONNREFUSED` atau `ER_CONNECTION_TIMEOUT` (jaringan atau listener), kode sertifikat (TLS), atau `ER_ACCESS_DENIED_ERROR` (akun). Log hanya merekam kode yang disanitasi.
 
-Environment PowerShell mengalahkan file environment. Next.js dan skrip memuat `.env.<mode>.local`, `.env.local`, `.env.<mode>`, dan `.env` sesuai urutan Next.js. Mode test melewatkan `.env.local`. Gunakan `.env.development.local` untuk `pnpm.cmd dev`, `.env.production.local` untuk start dan skrip operator, serta `.env.test.local` dengan `TEST_DATABASE_URL` untuk instance fixture loopback. Pisahkan konfigurasi operator dan runtime ketika bisa. Variabel operator tidak diperlukan di Vercel.
+Environment PowerShell mengalahkan file environment. Gunakan `.env.development.local` untuk `pnpm.cmd dev`, `.env.production.local` untuk start dan skrip operator, serta `.env.test.local` dengan `TEST_DATABASE_URL` untuk fixture loopback. Konfigurasi impor dan DDL hanya dipakai oleh skrip operator.
 
 ## Deploy schema yang disetujui
 
@@ -74,32 +73,6 @@ docker compose --env-file /secure/tepokmania-compose.env -f infra/mysql/compose.
 Gunakan soket root lokal untuk menjalankan salinan privat `infra/mysql/bootstrap.sql`. Ganti placeholder empat kata sandi dengan nilai acak heksadesimal sebelum menjalankan SQL. Jalankan `pnpm db:deploy` memakai akun DDL, kemudian `infra/mysql/runtime-grants.sql` melalui soket root. Verifikasi `SHOW GRANTS`, nilai `Ssl_cipher`, penolakan CA yang salah, dan penolakan hostname yang berbeda. Akun runtime tidak perlu hak membaca manifest atau menjalankan DDL. Rotasi akun impor dan DDL atau kunci aksesnya setelah cutover.
 
 Untuk rehearsal jalankan `pnpm.cmd test:ops`. Skrip menggunakan port loopback 3317 dan 3318 dengan proyek Compose sintetis dan volume sementara terpisah.
-
-## Vercel
-
-- Pilih Next.js dengan Node.js 24 dan pnpm sesuai lockfile. `vercel.json` mengatur instalasi frozen dan build yang menghasilkan Prisma Client. Deploy melalui fungsi Node.js dalam satu region yang sesuai dengan lokasi OCI. Aktifkan Static IPs untuk fungsi, pastikan rute database memakai alamat itu, dan kunci ingress OCI ke daftar yang diverifikasi. Apabila jalur itu belum tersedia, tahan rilis sampai ada jalur privat atau egress terkontrol yang teruji.
-- Set `DATABASE_URL` untuk akun runtime, `DATABASE_CA_PEM_BASE64` untuk CA PEM yang dikodekan satu baris, `DATABASE_CONNECTION_LIMIT` untuk ukuran pool (awal 2), serta `APP_ORIGIN` untuk origin HTTPS kanonis. Set `ADMIN_PIN_HASH` dan `ADMIN_COOKIE_SECRET` hanya saat admin diizinkan mulai menulis. Semua konfigurasi rahasia berada di scope Vercel yang sesuai. Scope Preview memakai basis data sintetis terpisah. Build tidak memerlukan akses MySQL.
-- Basis data membatasi 50 koneksi total dan 40 koneksi akun runtime. Dengan pool awal 2, uji beban terkontrol dan cek puncak koneksi sebelum rilis. Jika batas terlampaui, turunkan pool atau batasi kapasitas deployment sebelum menaikkan batas server. Catat observasi TLS, latency, tekanan koneksi, cadangan, dan error 5xx. Tes dua sumber Vercel dan percobaan header IP palsu untuk memastikan hanya header platform tepercaya yang menentukan kuota PIN.
-- Terapkan perlindungan Vercel atau pembatasan akses jaringan ke seluruh URL yang memiliki data aktual. Laman saldo, tunggakan, dan PNG memuat nama tampilan serta nilai keuangan. Dapatkan persetujuan pemilik sebelum akses internet publik. Verifikasi worker dan manifest tersedia melalui gate yang sama. `APP_ORIGIN` harus sesuai dengan hostname yang dipakai klub.
-
-### Koneksi runtime dan P2028
-
-Set `DATABASE_CONNECTION_MODE=tls`, `DATABASE_URL`, dan `DATABASE_CA_PEM_BASE64` untuk Vercel. Gunakan akun runtime dan nama DNS yang tercantum di sertifikat. Batas pool `DATABASE_CONNECTION_LIMIT=2` adalah titik awal. Satu instance Node.js memakai ulang satu Prisma Client dan satu pool. Replika, fungsi terpisah, dan deployment yang tumpang tindih dapat memiliki pool sendiri. Pool membuka koneksi sesuai permintaan dan melepas koneksi idle setelah 30 detik.
-
-Boleh menguji `DATABASE_CONNECTION_LIMIT=5` setelah mengukur antrean dan jumlah koneksi. Dengan batas akun runtime 40 pada contoh OCI, delapan pool penuh berukuran 5 dapat menghabiskan jatah akun dan enam pool penuh sudah memakai 30 koneksi. Hitung semua replika yang berbagi akun, termasuk deployment saat transisi, menggunakan batas MySQL aktual. Bandingkan `Threads_connected`, `Max_used_connections`, dan koneksi akun runtime pada jam sibuk sebelum menaikkan limit.
-
-Handshake driver diberi waktu 5 detik, antrean pool 12 detik, dan socket yang tidak aktif saat menunggu data 35 detik. Transaksi interaktif Prisma memakai `maxWait` 15 detik dan `timeout` 30 detik. Verifikasi PIN tetap membatasi durasi transaksi aktif ke 12 detik. Pastikan batas durasi fungsi Vercel menyediakan setidaknya 60 detik untuk inisialisasi, antrean, transaksi, dan overhead permintaan. Dashboard, saldo, dan tunggakan membaca snapshot InnoDB dalam satu pernyataan SQL. Riwayat mabar tidak membuka transaksi interaktif. Operasi tulis tetap atomik.
-
-Log runtime `db_connection_failed` mencatat kegagalan koneksi, sedangkan `db_operation_failed` mencantumkan nama operasi seperti `dashboard`, `player_balances`, `arrears`, dan `mabar_history`. Kategori membedakan DNS, timeout TCP yang dilaporkan OS, timeout koneksi/handshake driver, TLS, autentikasi, batas koneksi MySQL, antrean pool, dan batas waktu transaksi interaktif. `db_slow_query` mencatat waktu query Prisma mulai 1 detik. Pengukuran query Prisma dapat mencakup waktu menunggu pool. Periksa jumlah koneksi aktif/idle, panjang antrean, dan hasil health check untuk membedakannya. Log ini hanya berisi kategori, nama operasi tetap, durasi, dan angka pool.
-
-Health check opsional memakai pool runtime yang sama. Buat `DATABASE_HEALTH_TOKEN` acak 32 byte dalam format 64 digit heksadesimal huruf kecil dan simpan sebagai secret server di Vercel. Endpoint merespons 404 tanpa token yang tepat, 200 jika `SELECT 1` sukses, dan 503 dengan kategori yang sudah disanitasi jika gagal. `acquireMs` mencakup antrean dan handshake koneksi baru. `queryMs` mengukur `SELECT 1` setelah koneksi dipinjam. Endpoint memakai `no-store`.
-
-```powershell
-$uri = 'https://HOSTNAME-TEPOKMANIA/api/health/db'
-Invoke-RestMethod -Uri $uri -Headers @{ Authorization = "Bearer $env:DATABASE_HEALTH_TOKEN" }
-```
-
-Jalankan satu health check setelah deploy dan bandingkan dengan log rute yang gagal. Untuk `connection_timeout` generik, periksa DNS endpoint dan akses TCP dari jalur egress Vercel ke OCI. Untuk `pool_exhausted`, periksa kapasitas MySQL dan query lambat sebelum menambah slot. Jika muncul `transaction_acquire_timeout`, gunakan waktu, nama operasi, dan angka pool untuk mencari penundaan saat Prisma memulai transaksi. Simpan log SQL mentah dan debug driver untuk fixture lokal.
 
 ## Backup dan rollback
 

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { databaseOptions } from "@/lib/db/options";
+import { databaseErrorCodes } from "@/lib/db/diagnostics";
 import { confirmedTarget } from "../../scripts/db-connection";
 
 const address = (host: string) => `mysql://fixture:placeholder@${host}:3307/tepokmania`;
@@ -34,8 +35,18 @@ it("defaults to verified TLS even on loopback and rejects invalid mode or CA con
   expect(() => databaseOptions(address("mysql.example.net"), { caBase64: "invalid" })).toThrow("Invalid MySQL CA");
   const ca = "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----";
   const options = databaseOptions(address("mysql.example.net"), { caPem: ca });
-  expect(options).toMatchObject({ host: "mysql.example.net", ssl: { ca, rejectUnauthorized: true, minVersion: "TLSv1.2" } });
+  expect(options).toMatchObject({ host: "mysql.example.net", ssl: { ca, rejectUnauthorized: true, minVersion: "TLSv1.2", servername: "mysql.example.net" } });
   expect(options).not.toHaveProperty("allowPublicKeyRetrieval");
   vi.stubEnv("DATABASE_CONNECTION_MODE", "invalid");
   expect(() => databaseOptions(address("localhost"))).toThrow("Set DATABASE_CONNECTION_MODE to local or tls");
+});
+
+it("keeps sanitized pool and root codes while dropping connection strings, SQL, and error messages", () => {
+  const cause = new AggregateError([
+    { code: "ECONNREFUSED", address: "private.example.net" },
+    { code: "ERR_TLS_CERT_ALTNAME_INVALID", message: "mysql://runtime:password@internal-host" },
+  ]);
+  const driver = { code: "ER_GET_CONNECTION_TIMEOUT", errno: 45028, sql: "SELECT 'private'", cause: { cause } };
+  const prisma = { code: "P2039", meta: { driverAdapterError: { cause: driver } } };
+  expect(databaseErrorCodes(prisma)).toEqual(["P2039", "ER_GET_CONNECTION_TIMEOUT", "45028", "ECONNREFUSED", "ERR_TLS_CERT_ALTNAME_INVALID"]);
 });

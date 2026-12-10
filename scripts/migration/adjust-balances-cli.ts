@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { createDatabaseClient } from "@/lib/db/client";
-import { databaseConnectionMode } from "@/lib/db/options";
+import { databaseConnectionMode, databaseOptions } from "@/lib/db/options";
 import { confirmedTarget, databaseErrorMessage, withVerifiedDatabase } from "../db-connection";
 import { loadEnvironment } from "../environment.mjs";
 import { applyBalanceAdjustments, balanceReviewSchema } from "./balance-adjustments";
@@ -16,7 +16,7 @@ async function main() {
   const target = confirmedTarget(process.env.DATABASE_URL, values.target, "DATABASE_URL");
   if (databaseConnectionMode(target) !== "local") throw new ImportBlocked("Balance adjustments require explicit local loopback mode.");
   await withVerifiedDatabase(target, undefined, async () => {});
-  const client = createDatabaseClient(target.url.toString(), { limit: 1 });
+  const client = createDatabaseClient(databaseOptions(target.url.toString()), 1);
   try {
     console.log(JSON.stringify(await applyBalanceAdjustments(client, review.data), null, 2));
   } finally {

@@ -20,7 +20,7 @@
     "test:pwa": "node scripts/test-environment.mjs pwa",
     "test:ops": "node --conditions=react-server --import tsx scripts/test-ops.ts",
     "db:generate": "prisma generate",
-    "db:check": "node --import tsx scripts/db-check.ts",
+    "db:check": "node --conditions=react-server --import tsx scripts/db-check.ts",
     "db:migrate": "node scripts/db-migrate.mjs",
     "db:deploy": "node --import tsx scripts/db-deploy.ts",
     "db:seed": "node --conditions=react-server --import tsx scripts/seed.ts",

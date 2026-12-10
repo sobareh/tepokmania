@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { db, observeDatabase } from "@/lib/db/client";
+import { db } from "@/lib/db/client";
 import { Prisma } from "@/lib/db/generated/client";
 import { AppError } from "@/lib/errors";
 
@@ -29,7 +29,7 @@ export function clientDigest(identity: string, secret: Buffer) {
 }
 
 export async function checkLimitedPin(clientKey: string, verify: () => Promise<boolean>) {
-  return observeDatabase("pin_rate_limit", () => db().$transaction(async (tx) => {
+  return db().$transaction(async (tx) => {
     const lock = await tx.$queryRaw<{ id: number }[]>`SELECT id FROM PinRateLimitLock WHERE id = 1 FOR UPDATE`;
     if (!lock.length) throw new AppError(503, "PIN_LIMIT_UNAVAILABLE", "Akses PIN belum tersedia.");
     const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT UTC_TIMESTAMP(3) AS now`;
@@ -48,5 +48,5 @@ export async function checkLimitedPin(clientKey: string, verify: () => Promise<b
       await tx.pinRateLimit.create({ data: { id: randomUUID(), clientKey, expiresAt: new Date(now.getTime() + WINDOW_MS) } });
     }
     return { allowed: true, valid };
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 12_000 }));
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 12_000 });
 }
