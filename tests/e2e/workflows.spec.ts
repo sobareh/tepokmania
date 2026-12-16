@@ -49,6 +49,7 @@ test("public and locked pages fit mobile, tablet, and desktop widths", async ({ 
   }
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto("/");
+  await expect(page.getByRole("region", { name: "Arus kas", exact: true }).getByText("Belum ada transaksi kas")).toBeVisible();
   const mobile = page.getByRole("navigation", { name: "Navigasi seluler" });
   await expect(mobile).toBeVisible();
   await mobile.getByRole("button", { name: "Menu" }).click();
@@ -127,6 +128,51 @@ test("mobile workflows save and reconcile the required fixture, then export real
 
   await page.goto("/");
   await expect(page.getByText("Rp 19.000", { exact: true })).toBeVisible();
+  const cashFlow = page.getByRole("region", { name: "Arus kas", exact: true });
+  const cashRows = cashFlow.getByRole("listitem");
+  await expect(cashRows).toHaveCount(3);
+  await expect(cashRows.filter({ hasText: "Pembelian kok" })).toContainText("−Rp 90.000");
+  await expect(cashRows.filter({ hasText: "Pembayaran mabar" })).toContainText("+Rp 9.000");
+  await expect(cashRows.filter({ hasText: `Top-up deposit · ${playerName}` })).toContainText("+Rp 100.000");
+  await expect(cashFlow).not.toContainText("Pembelian kok browser");
+
+  const longName = `Pemain${"Panjang".repeat(10)}`;
+  const headers = { Origin: origin };
+  const newDeposit = await page.request.post("/api/deposit", {
+    headers, data: { key: randomUUID(), date, amount: "100000000", player: { kind: "new", name: longName } },
+  });
+  expect(newDeposit.status()).toBe(201);
+  for (const category of ["OPERASIONAL", "OTHER"]) {
+    const response = await page.request.post("/api/pengeluaran", {
+      headers, data: { key: randomUUID(), date: category === "OTHER" ? "2000-01-01" : date, amount: "1000", category, description: "Biaya uji" },
+    });
+    expect(response.status()).toBe(201);
+  }
+
+  await page.goto("/");
+  await expect(cashRows).toHaveCount(5);
+  await expect(cashRows.filter({ hasText: longName })).toContainText("+Rp 100.000.000");
+  await expect(cashRows.filter({ hasText: "Operasional" })).toContainText("−Rp 1.000");
+  await expect(cashFlow.getByRole("button", { name: "Halaman sebelumnya" })).toBeDisabled();
+  await cashFlow.getByRole("link", { name: "Halaman berikutnya" }).click();
+  await expect(page).toHaveURL("/?halaman=2#arus-kas");
+  await expect(cashRows).toHaveCount(1);
+  await expect(cashRows.first()).toContainText("Pengeluaran lainnya");
+  await expect(cashFlow.getByRole("button", { name: "Halaman berikutnya" })).toBeDisabled();
+  await cashFlow.getByRole("link", { name: "Halaman sebelumnya" }).click();
+  await expect(page).toHaveURL("/#arus-kas");
+  await expect(cashRows).toHaveCount(5);
+  for (const width of [360, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 780 });
+    await expect(cashRows.filter({ hasText: longName })).toBeVisible();
+    await fits(page);
+  }
+  await page.goto("/?halaman=999999");
+  await expect(page).toHaveURL("/#arus-kas");
+  await page.goto("/?halaman=0");
+  await expect(page).toHaveURL("/#arus-kas");
+  await page.setViewportSize({ width: 360, height: 780 });
+
   await page.goto("/riwayat");
   await page.getByLabel("Tanggal mabar").fill(date);
   await page.getByRole("button", { name: "Tampilkan" }).click();

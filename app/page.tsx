@@ -1,24 +1,43 @@
 import Link from "next/link";
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, CircleAlert, Feather, Plus, ReceiptText, Wallet } from "lucide-react";
+import { redirect } from "next/navigation";
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, Feather, Plus, ReceiptText, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { CashChart } from "@/components/tepokmania/cash-chart";
 import { PageHeading } from "@/components/tepokmania/sections";
 import { money } from "@/lib/format";
-import { getDashboard } from "@/lib/services/reads";
+import { getCashFlow, getDashboard } from "@/lib/services/reads";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 const actions = [
-  { href: "/patungan", title: "Catat sesi mabar", short: "Mabar", icon: Feather },
-  { href: "/deposit", title: "Top-up pemain", short: "Deposit", icon: Plus },
-  { href: "/pengeluaran", title: "Catat pembelian kok", short: "Beli kok", icon: ReceiptText },
-  { href: "/tunggakan", title: "Lihat tunggakan", short: "Tagihan", icon: CircleAlert },
+  { href: "/patungan", short: "Mabar", icon: Feather },
+  { href: "/deposit", short: "Deposit", icon: Plus },
+  { href: "/pengeluaran", short: "Beli kok", icon: ReceiptText },
+  { href: "/tunggakan", short: "Tagihan", icon: CircleAlert },
 ];
 
-export default async function Home() {
-  const values = await getDashboard();
+const cashLabels = {
+  DEPOSIT: "Top-up deposit",
+  CASH_MABAR: "Pembayaran mabar",
+  SHUTTLECOCK: "Pembelian kok",
+  OPERASIONAL: "Operasional",
+  OTHER: "Pengeluaran lainnya",
+};
+
+function cashFlowHref(page: number) {
+  return page === 1 ? "/#arus-kas" : `/?halaman=${page}#arus-kas`;
+}
+
+export default async function Home({ searchParams }: { searchParams: Promise<{ halaman?: string | string[] }> }) {
+  const rawPage = (await searchParams).halaman ?? "1";
+  if (typeof rawPage !== "string" || !/^[1-9][0-9]{0,5}$/.test(rawPage)) redirect(cashFlowHref(1));
+
+  const page = Number(rawPage);
+  const [values, cashFlow] = await Promise.all([getDashboard(), getCashFlow(page)]);
+  if (page > 1 && cashFlow.rows.length === 0) redirect(cashFlowHref(1));
+
   const metrics = [
     { label: "Total pemasukan", amount: values.inflow, caption: "Deposit dan pembayaran mabar", icon: ArrowDownLeft },
     { label: "Total pengeluaran", amount: values.outflow, caption: "Kok dan biaya operasional", icon: ArrowUpRight },
@@ -76,19 +95,53 @@ export default async function Home() {
             <CashChart months={values.months} />
           </CardContent>
         </Card>
-        <Card className="hidden gap-0 py-0 shadow-none sm:flex">
-          <CardContent className="p-5">
-            <h2 className="font-heading text-base font-extrabold text-primary">Akses cepat</h2>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
-              {actions.map(({ href, title, icon: Icon }) => (
-                <Link href={href} key={href} prefetch={false} className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border bg-background px-3 py-2 text-xs font-semibold text-primary hover:bg-secondary">
-                  <Icon size={16} aria-hidden className="shrink-0" />{title}<ArrowRight size={15} className="ml-auto shrink-0 text-muted-foreground" aria-hidden />
-                </Link>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+        <CashFlowCard page={page} cashFlow={cashFlow} />
       </div>
     </>
+  );
+}
+
+function CashFlowCard({ page, cashFlow }: { page: number; cashFlow: Awaited<ReturnType<typeof getCashFlow>> }) {
+  return (
+    <Card id="arus-kas" role="region" aria-labelledby="arus-kas-title" className="min-w-0 scroll-mt-4 gap-0 py-0 shadow-none">
+      <CardContent className="min-w-0 p-4 sm:p-5">
+        <h2 id="arus-kas-title" className="font-heading text-base font-extrabold text-primary">Arus kas</h2>
+        {cashFlow.rows.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Belum ada transaksi kas</p> : (
+          <>
+            <div aria-hidden="true" className="mt-3 flex justify-between gap-3 border-b pb-2 text-xs font-medium text-muted-foreground">
+              <span>Keterangan</span><span>Nominal</span>
+            </div>
+            <ul aria-label="Transaksi kas" className="divide-y border-b">
+              {cashFlow.rows.map(({ id, type, category, amount, deposit }) => (
+                <li key={id} className="flex items-center gap-3 py-3 text-sm">
+                  <span className="min-w-0 flex-1 wrap-anywhere">{cashLabels[category]}{deposit && ` · ${deposit.player.name}`}</span>
+                  <span className={cn("money max-w-[55%] shrink-0 text-right font-semibold", type === "OUT" ? "text-destructive" : "text-primary")}>
+                    {type === "OUT" ? money(-amount) : `+${money(amount)}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <nav aria-label="Halaman arus kas" className="mt-3 flex items-center justify-between gap-2">
+              <CashFlowArrow page={page - 1} previous disabled={page === 1} />
+              <span className="text-xs font-medium text-muted-foreground">Halaman {page}</span>
+              <CashFlowArrow page={page + 1} disabled={!cashFlow.more} />
+            </nav>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CashFlowArrow({ page, previous = false, disabled }: { page: number; previous?: boolean; disabled: boolean }) {
+  const Icon = previous ? ChevronLeft : ChevronRight;
+  const label = previous ? "Halaman sebelumnya" : "Halaman berikutnya";
+
+  return disabled ? (
+    <Button type="button" variant="outline" size="icon" className="size-11" aria-label={label} disabled><Icon aria-hidden /></Button>
+  ) : (
+    <Button variant="outline" size="icon" className="size-11" asChild>
+      <Link href={cashFlowHref(page)} prefetch={false} aria-label={label}><Icon aria-hidden /></Link>
+    </Button>
   );
 }

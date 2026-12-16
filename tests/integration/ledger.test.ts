@@ -5,7 +5,7 @@ import { createDatabaseClient, db } from "@/lib/db/client";
 import { databaseOptions } from "@/lib/db/options";
 import { parseDate, todayJakarta } from "@/lib/format";
 import { checkLimitedPin } from "@/lib/security/limiter";
-import { getArrears, getDashboard, getPlayerBalances, getSessions } from "@/lib/services/reads";
+import { getArrears, getCashFlow, getDashboard, getPlayerBalances, getSessions } from "@/lib/services/reads";
 import { saveDeposit, saveExpense, saveMabar } from "@/lib/services/writes";
 import { assertLoopbackTestDatabase } from "../../scripts/local-database.mjs";
 
@@ -37,6 +37,7 @@ describe("MySQL ledger", () => {
     expect(empty).toMatchObject({ balance: 0n, arrearsTotal: 0n, arrearsCount: 0 });
     expect(empty.months).toHaveLength(6);
     expect(empty.months.every(({ inflow, outflow }) => inflow === "0" && outflow === "0")).toBe(true);
+    expect(await getCashFlow(1)).toEqual({ rows: [], more: false });
 
     const first = await topUp("Pemain Snapshot");
     await saveExpense({ ...expense(), date: todayJakarta() });
@@ -104,6 +105,30 @@ describe("MySQL ledger", () => {
     expect(sessions.rows.map(({ pricePerShuttle }) => pricePerShuttle)).toEqual([4500n, 4500n]);
     expect(await client.cashTransaction.count()).toBe(3);
     expect(await client.auditLog.count({ where: { actor: "ADMIN_PIN" } })).toBe(4);
+
+    const cashFlow = await getCashFlow(1);
+    expect(cashFlow.more).toBe(false);
+    expect(cashFlow.rows).toHaveLength(3);
+    expect(cashFlow.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: "IN", category: "DEPOSIT", amount: 100000n, deposit: { player: { name: "Pemain Uji A" } } }),
+      expect.objectContaining({ type: "IN", category: "CASH_MABAR", amount: 9000n }),
+      expect.objectContaining({ type: "OUT", category: "SHUTTLECOCK", amount: 90000n }),
+    ]));
+  });
+
+  it("pages cash movements by business date with a stable order for ties", async () => {
+    const saved = await Promise.all(Array.from({ length: 6 }, (_, index) => saveExpense({
+      ...expense(), date: index === 0 ? "2026-12-08" : date, amount: String(index + 1),
+    })));
+    const ids = saved.slice(1).map(({ result }) => result.id).sort().reverse();
+    await client.cashTransaction.updateMany({ data: { createdAt: new Date("2026-12-10T00:00:00Z") } });
+
+    const first = await getCashFlow(1);
+    expect(first.rows.map(({ id }) => id)).toEqual(ids);
+    expect(first.more).toBe(true);
+    const second = await getCashFlow(2);
+    expect(second.rows.map(({ id }) => id)).toEqual([saved[0].result.id]);
+    expect(second.more).toBe(false);
   });
 
   it("sums only negative balances and preserves old stored business dates", async () => {

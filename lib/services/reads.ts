@@ -95,6 +95,23 @@ export async function getDashboard() {
   });
 }
 
+const CASH_FLOW_PAGE_SIZE = 5;
+
+export async function getCashFlow(page: number) {
+  return readDatabase("cash_flow", async () => {
+    const rows = await db().cashTransaction.findMany({
+      orderBy: [{ transactionDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * CASH_FLOW_PAGE_SIZE,
+      take: CASH_FLOW_PAGE_SIZE + 1,
+      select: {
+        id: true, type: true, category: true, amount: true,
+        deposit: { select: { player: { select: { name: true } } } },
+      },
+    });
+    return { rows: rows.slice(0, CASH_FLOW_PAGE_SIZE), more: rows.length > CASH_FLOW_PAGE_SIZE };
+  });
+}
+
 export async function getArrears() {
   return readDatabase("arrears", async () => {
     const players = arrearsFrom(await playerLedger(db()));
