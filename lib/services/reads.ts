@@ -1,10 +1,15 @@
-import { db, readDatabase } from "@/lib/db/client";
-import { Prisma } from "@/lib/db/generated/client";
-import { dateKey, normalizeName, parseDate, todayJakarta } from "@/lib/format";
+import { db, readDatabase } from '@/lib/db/client';
+import { Prisma } from '@/lib/db/generated/client';
+import { dateKey, normalizeName, parseDate, todayJakarta } from '@/lib/format';
 
-type QueryClient = Pick<Prisma.TransactionClient, "$queryRaw">;
-const sum = (values: bigint[]) => values.reduce((total, value) => total + value, 0n);
-const monthLabel = new Intl.DateTimeFormat("id-ID", { month: "short", year: "2-digit", timeZone: "UTC" });
+type QueryClient = Pick<Prisma.TransactionClient, '$queryRaw'>;
+const sum = (values: bigint[]) =>
+  values.reduce((total, value) => total + value, 0n);
+const monthLabel = new Intl.DateTimeFormat('id-ID', {
+  month: 'short',
+  year: '2-digit',
+  timeZone: 'UTC',
+});
 
 // Each public ledger read uses one InnoDB statement snapshot, including adjustment rows.
 const playerLedgerCte = Prisma.sql`
@@ -25,10 +30,24 @@ const playerLedgerCte = Prisma.sql`
 // MySQL aggregates BIGINT as DECIMAL. Transfer whole rupiah as strings to preserve precision.
 const playerColumns = Prisma.sql`p.id, p.name, p.isActive, CAST(p.topUp AS CHAR) AS topUp,
   CAST(p.used AS CHAR) AS used, CAST(p.balance AS CHAR) AS balance`;
-type LedgerRow = { id: string; name: string; isActive: boolean | number; topUp: string; used: string; balance: string };
+type LedgerRow = {
+  id: string;
+  name: string;
+  isActive: boolean | number;
+  topUp: string;
+  used: string;
+  balance: string;
+};
 
 function mapPlayer({ id, name, isActive, topUp, used, balance }: LedgerRow) {
-  return { id, name, isActive: Boolean(isActive), topUp: BigInt(topUp), used: BigInt(used), balance: BigInt(balance) };
+  return {
+    id,
+    name,
+    isActive: Boolean(isActive),
+    topUp: BigInt(topUp),
+    used: BigInt(used),
+    balance: BigInt(balance),
+  };
 }
 
 export async function playerLedger(client: QueryClient) {
@@ -40,24 +59,49 @@ export async function playerLedger(client: QueryClient) {
 }
 
 function arrearsFrom(players: Awaited<ReturnType<typeof playerLedger>>) {
-  return players.filter(({ balance }) => balance < 0n).sort((a, b) =>
-    a.balance === b.balance ? a.name.localeCompare(b.name, "id") : a.balance < b.balance ? -1 : 1);
+  return players
+    .filter(({ balance }) => balance < 0n)
+    .sort((a, b) =>
+      a.balance === b.balance
+        ? a.name.localeCompare(b.name, 'id')
+        : a.balance < b.balance
+          ? -1
+          : 1,
+    );
 }
 
 export async function getDashboard() {
   const today = parseDate(todayJakarta())!;
-  const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 5, 1));
-  const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1));
+  const start = new Date(
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 5, 1),
+  );
+  const end = new Date(
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1),
+  );
   const months = Array.from({ length: 6 }, (_, index) => {
-    const date = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + index, 1));
-    return { key: dateKey(date).slice(0, 7), label: monthLabel.format(date), inflow: 0n, outflow: 0n };
+    const date = new Date(
+      Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + index, 1),
+    );
+    return {
+      key: dateKey(date).slice(0, 7),
+      label: monthLabel.format(date),
+      inflow: 0n,
+      outflow: 0n,
+    };
   });
 
-  return readDatabase("dashboard", async () => {
-    const rows = await db().$queryRaw<{
-      inflow: string; outflow: string; arrearsTotal: string; arrearsCount: bigint;
-      monthKey: string | null; monthIn: string | null; monthOut: string | null;
-    }[]>`
+  return readDatabase('dashboard', async () => {
+    const rows = await db().$queryRaw<
+      {
+        inflow: string;
+        outflow: string;
+        arrearsTotal: string;
+        arrearsCount: bigint;
+        monthKey: string | null;
+        monthIn: string | null;
+        monthOut: string | null;
+      }[]
+    >`
       WITH ${playerLedgerCte}, cash_totals AS (
         SELECT COALESCE(SUM(CASE WHEN type = 'IN' THEN amount ELSE 0 END), 0) AS inflow,
           COALESCE(SUM(CASE WHEN type = 'OUT' THEN amount ELSE 0 END), 0) AS outflow
@@ -79,17 +123,23 @@ export async function getDashboard() {
     for (const row of rows) {
       const month = row.monthKey && monthByKey.get(row.monthKey);
       if (month) {
-        month.inflow = BigInt(row.monthIn ?? "0");
-        month.outflow = BigInt(row.monthOut ?? "0");
+        month.inflow = BigInt(row.monthIn ?? '0');
+        month.outflow = BigInt(row.monthOut ?? '0');
       }
     }
     const [totals] = rows;
     const inflow = BigInt(totals.inflow);
     const outflow = BigInt(totals.outflow);
     return {
-      inflow, outflow, balance: inflow - outflow, arrearsTotal: BigInt(totals.arrearsTotal),
-      arrearsCount: Number(totals.arrearsCount), months: months.map((month) => ({
-        label: month.label, inflow: month.inflow.toString(), outflow: month.outflow.toString(),
+      inflow,
+      outflow,
+      balance: inflow - outflow,
+      arrearsTotal: BigInt(totals.arrearsTotal),
+      arrearsCount: Number(totals.arrearsCount),
+      months: months.map((month) => ({
+        label: month.label,
+        inflow: month.inflow.toString(),
+        outflow: month.outflow.toString(),
       })),
     };
   });
@@ -98,57 +148,105 @@ export async function getDashboard() {
 const CASH_FLOW_PAGE_SIZE = 5;
 
 export async function getCashFlow(page: number) {
-  return readDatabase("cash_flow", async () => {
+  return readDatabase('cash_flow', async () => {
     const rows = await db().cashTransaction.findMany({
-      orderBy: [{ transactionDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+      orderBy: [
+        { transactionDate: 'desc' },
+        { createdAt: 'desc' },
+        { id: 'desc' },
+      ],
       skip: (page - 1) * CASH_FLOW_PAGE_SIZE,
       take: CASH_FLOW_PAGE_SIZE + 1,
       select: {
-        id: true, transactionDate: true, type: true, category: true, amount: true,
+        id: true,
+        transactionDate: true,
+        type: true,
+        category: true,
+        amount: true,
         deposit: { select: { player: { select: { name: true } } } },
       },
     });
-    return { rows: rows.slice(0, CASH_FLOW_PAGE_SIZE), more: rows.length > CASH_FLOW_PAGE_SIZE };
+    return {
+      rows: rows.slice(0, CASH_FLOW_PAGE_SIZE),
+      more: rows.length > CASH_FLOW_PAGE_SIZE,
+    };
   });
 }
 
 export async function getArrears() {
-  return readDatabase("arrears", async () => {
+  return readDatabase('arrears', async () => {
     const players = arrearsFrom(await playerLedger(db()));
-    return { total: sum(players.map(({ balance }) => -balance)), players: players.map(({ id, name, balance }) => ({ id, name, amount: (-balance).toString() })) };
+    return {
+      total: sum(players.map(({ balance }) => -balance)),
+      players: players.map(({ id, name, balance }) => ({
+        id,
+        name,
+        amount: (-balance).toString(),
+      })),
+    };
   });
 }
 
 export async function getActivePlayers() {
-  return readDatabase("active_players", () => db().player.findMany({
-    where: { isActive: true }, select: { id: true, name: true }, orderBy: [{ normalizedName: "asc" }, { id: "asc" }],
-  }));
+  return readDatabase('active_players', () =>
+    db().player.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true },
+      orderBy: [{ normalizedName: 'asc' }, { id: 'asc' }],
+    }),
+  );
 }
 
 export async function getSessions(date: Date) {
-  const sessions = await readDatabase("mabar_history", () => db().mabarSession.findMany({
-    where: { sessionDate: date }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    include: { details: { orderBy: { player: { normalizedName: "asc" } }, include: { player: { select: { name: true } } } }, receipt: { select: { amount: true } } },
-  }));
+  const sessions = await readDatabase('mabar_history', () =>
+    db().mabarSession.findMany({
+      where: { sessionDate: date },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      include: {
+        details: {
+          orderBy: { player: { normalizedName: 'asc' } },
+          include: { player: { select: { name: true } } },
+        },
+        receipt: { select: { amount: true } },
+      },
+    }),
+  );
   const rows = sessions.map((session) => ({
-    ...session, charges: sum(session.details.map(({ amount }) => amount)),
+    ...session,
+    charges: sum(session.details.map(({ amount }) => amount)),
     participants: new Set(session.details.map(({ playerId }) => playerId)).size,
     collected: session.receipt?.amount ?? 0n,
   }));
   return {
-    rows, charges: sum(rows.map(({ charges }) => charges)), collected: sum(rows.map(({ collected }) => collected)),
-    participants: new Set(rows.flatMap(({ details }) => details.map(({ playerId }) => playerId))).size,
+    rows,
+    charges: sum(rows.map(({ charges }) => charges)),
+    collected: sum(rows.map(({ collected }) => collected)),
+    participants: new Set(
+      rows.flatMap(({ details }) => details.map(({ playerId }) => playerId)),
+    ).size,
   };
 }
 
-const HISTORY_PAGE_SIZE = 25;
-export type PlayerHistoryKind = "TOP_UP" | "DEPOSIT" | "CASH" | "ADJUSTMENT";
+const HISTORY_PAGE_SIZE = 5;
+export type PlayerHistoryKind = 'TOP_UP' | 'DEPOSIT' | 'CASH' | 'ADJUSTMENT';
 
-export async function getPlayerBalances(query: string, id: string, page: number) {
-  return readDatabase("player_balances", async () => {
+export async function getPlayerBalances(
+  query: string,
+  id: string,
+  page: number,
+) {
+  return readDatabase('player_balances', async () => {
     const offset = (page - 1) * HISTORY_PAGE_SIZE;
-    const rows = await db().$queryRaw<(LedgerRow & { historyId: string | null; entryDate: Date | null; amount: string | null;
-      label: string | null; kind: PlayerHistoryKind | null; quantity: number | null })[]>`
+    const rows = await db().$queryRaw<
+      (LedgerRow & {
+        historyId: string | null;
+        entryDate: Date | null;
+        amount: string | null;
+        label: string | null;
+        kind: PlayerHistoryKind | null;
+        quantity: number | null;
+      })[]
+    >`
       WITH ${playerLedgerCte}, player_history AS (
         SELECT d.id, d.transactionDate AS entryDate, d.amount, 'Top-up deposit' AS label, 'TOP_UP' AS kind, NULL AS quantity, d.createdAt
         FROM DepositTransaction d WHERE d.playerId = ${id}
@@ -165,11 +263,28 @@ export async function getPlayerBalances(query: string, id: string, page: number)
       ORDER BY p.normalizedName, p.id, h.entryDate DESC, h.createdAt DESC, h.id DESC
     `;
     const search = normalizeName(query);
-    const matches = [...new Map(rows.map((row) => [row.id, mapPlayer(row)])).values()].filter(({ name }) => normalizeName(name).includes(search));
+    const matches = [
+      ...new Map(rows.map((row) => [row.id, mapPlayer(row)])).values(),
+    ].filter(({ name }) => normalizeName(name).includes(search));
     const player = matches.find((row) => row.id === id);
-    const entries = player ? rows.filter((row) => row.id === id && row.historyId !== null) : [];
-    const history = entries.slice(0, HISTORY_PAGE_SIZE).map(({ historyId, entryDate, amount, label, kind, quantity }) =>
-      ({ id: historyId!, date: dateKey(entryDate!), amount: BigInt(amount!), label: label!, kind: kind!, quantity }));
-    return { matches, player, history, more: entries.length > HISTORY_PAGE_SIZE };
+    const entries = player
+      ? rows.filter((row) => row.id === id && row.historyId !== null)
+      : [];
+    const history = entries
+      .slice(0, HISTORY_PAGE_SIZE)
+      .map(({ historyId, entryDate, amount, label, kind, quantity }) => ({
+        id: historyId!,
+        date: dateKey(entryDate!),
+        amount: BigInt(amount!),
+        label: label!,
+        kind: kind!,
+        quantity,
+      }));
+    return {
+      matches,
+      player,
+      history,
+      more: entries.length > HISTORY_PAGE_SIZE,
+    };
   });
 }
