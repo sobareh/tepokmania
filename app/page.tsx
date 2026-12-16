@@ -3,9 +3,10 @@ import { redirect } from "next/navigation";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, CircleAlert, Feather, Plus, ReceiptText, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CashChart } from "@/components/tepokmania/cash-chart";
 import { PageHeading } from "@/components/tepokmania/sections";
-import { money } from "@/lib/format";
+import { dateKey, money } from "@/lib/format";
 import { getCashFlow, getDashboard } from "@/lib/services/reads";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +26,7 @@ const cashLabels = {
   OPERASIONAL: "Operasional",
   OTHER: "Pengeluaran lainnya",
 };
+const cashDateLabel = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 function cashFlowHref(page: number) {
   return page === 1 ? "/#arus-kas" : `/?halaman=${page}#arus-kas`;
@@ -108,19 +110,28 @@ function CashFlowCard({ page, cashFlow }: { page: number; cashFlow: Awaited<Retu
         <h2 id="arus-kas-title" className="font-heading text-base font-extrabold text-primary">Arus kas</h2>
         {cashFlow.rows.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Belum ada transaksi kas</p> : (
           <>
-            <div aria-hidden="true" className="mt-3 flex justify-between gap-3 border-b pb-2 text-xs font-medium text-muted-foreground">
-              <span>Keterangan</span><span>Nominal</span>
-            </div>
-            <ul aria-label="Transaksi kas" className="divide-y border-b">
-              {cashFlow.rows.map(({ id, type, category, amount, deposit }) => (
-                <li key={id} className="flex items-center gap-3 py-3 text-sm">
-                  <span className="min-w-0 flex-1 wrap-anywhere">{cashLabels[category]}{deposit && ` · ${deposit.player.name}`}</span>
-                  <span className={cn("money max-w-[55%] shrink-0 text-right font-semibold", type === "OUT" ? "text-destructive" : "text-primary")}>
-                    {type === "OUT" ? money(-amount) : `+${money(amount)}`}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <Table aria-label="Transaksi kas" className="mt-2 table-fixed border-b">
+              <TableHeader>
+                <TableRow>
+                  <TableHead scope="col" className="w-[5.25rem] pl-0 text-xs text-muted-foreground">Tanggal</TableHead>
+                  <TableHead scope="col" className="px-0 text-xs text-muted-foreground">Keterangan</TableHead>
+                  <TableHead scope="col" className="w-[7.25rem] pr-0 text-right text-xs text-muted-foreground">Nominal</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {cashFlow.rows.map(({ id, transactionDate, type, category, amount, deposit }) => (
+                  <TableRow key={id}>
+                    <TableCell className="whitespace-normal pl-0 text-xs text-muted-foreground tabular-nums">
+                      <time dateTime={dateKey(transactionDate)}>{cashDateLabel.format(transactionDate)}</time>
+                    </TableCell>
+                    <TableCell className="wrap-anywhere px-0 py-3 whitespace-normal">{cashLabels[category]}{deposit && ` · ${deposit.player.name}`}</TableCell>
+                    <TableCell className={cn("money pr-0 text-right text-xs font-semibold whitespace-normal sm:text-sm", type === "OUT" ? "text-destructive" : "text-primary")}>
+                      {type === "OUT" ? money(-amount) : `+${money(amount)}`}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
             <nav aria-label="Halaman arus kas" className="mt-3 flex items-center justify-between gap-2">
               <CashFlowArrow page={page - 1} previous disabled={page === 1} />
               <span className="text-xs font-medium text-muted-foreground">Halaman {page}</span>

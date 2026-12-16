@@ -129,7 +129,9 @@ test("mobile workflows save and reconcile the required fixture, then export real
   await page.goto("/");
   await expect(page.getByText("Rp 19.000", { exact: true })).toBeVisible();
   const cashFlow = page.getByRole("region", { name: "Arus kas", exact: true });
-  const cashRows = cashFlow.getByRole("listitem");
+  const cashTable = cashFlow.getByRole("table", { name: "Transaksi kas" });
+  const cashRows = cashTable.locator("tbody").getByRole("row");
+  await expect(cashTable.getByRole("columnheader")).toHaveText(["Tanggal", "Keterangan", "Nominal"]);
   await expect(cashRows).toHaveCount(3);
   await expect(cashRows.filter({ hasText: "Pembelian kok" })).toContainText("−Rp 90.000");
   await expect(cashRows.filter({ hasText: "Pembayaran mabar" })).toContainText("+Rp 9.000");
@@ -158,6 +160,7 @@ test("mobile workflows save and reconcile the required fixture, then export real
   await expect(page).toHaveURL("/?halaman=2#arus-kas");
   await expect(cashRows).toHaveCount(1);
   await expect(cashRows.first()).toContainText("Pengeluaran lainnya");
+  await expect(cashRows.first().getByRole("cell", { name: "1 Jan 2000" }).locator("time")).toHaveAttribute("datetime", "2000-01-01");
   await expect(cashFlow.getByRole("button", { name: "Halaman berikutnya" })).toBeDisabled();
   await cashFlow.getByRole("link", { name: "Halaman sebelumnya" }).click();
   await expect(page).toHaveURL("/#arus-kas");
@@ -165,6 +168,7 @@ test("mobile workflows save and reconcile the required fixture, then export real
   for (const width of [360, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 780 });
     await expect(cashRows.filter({ hasText: longName })).toBeVisible();
+    await expect.poll(() => cashTable.evaluate((table) => table.parentElement!.scrollWidth - table.parentElement!.clientWidth)).toBe(0);
     await fits(page);
   }
   await page.goto("/?halaman=999999");

@@ -104,7 +104,7 @@ export async function getCashFlow(page: number) {
       skip: (page - 1) * CASH_FLOW_PAGE_SIZE,
       take: CASH_FLOW_PAGE_SIZE + 1,
       select: {
-        id: true, type: true, category: true, amount: true,
+        id: true, transactionDate: true, type: true, category: true, amount: true,
         deposit: { select: { player: { select: { name: true } } } },
       },
     });
